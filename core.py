@@ -1571,7 +1571,6 @@ class RecoveryManager:
         delay = self.base_delay * max(1, attempt)
 
         if "disk" in message or "space" in message:
-            self._cleanup_temp_files()
             delay *= 2
         elif "permission" in message:
             delay *= 1.5
@@ -1585,26 +1584,6 @@ class RecoveryManager:
             delay,
         )
         time.sleep(delay)
-
-    def _cleanup_temp_files(self) -> None:
-        temp_root = Path(tempfile.gettempdir())
-        for candidate in temp_root.glob("chameleon_*"):
-            try:
-                if candidate.is_file():
-                    candidate.unlink()
-                elif candidate.is_dir():
-                    for child in candidate.glob("**/*"):
-                        if child.is_file():
-                            try:
-                                child.unlink()
-                            except OSError:
-                                continue
-                    try:
-                        candidate.rmdir()
-                    except OSError:
-                        continue
-            except OSError:
-                continue
 
     def export_metrics(self) -> Dict[str, int]:
         return dict(self.metrics)

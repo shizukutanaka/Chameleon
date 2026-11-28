@@ -1,6 +1,7 @@
 """Tests for directory batch processing (core.batch_process_async)."""
 
 import asyncio
+import tempfile
 
 from tests._helpers import write_sine_wave
 
@@ -170,3 +171,28 @@ def test_async_normalize_rejects_nan_target_peak(tmp_path):
     assert not results[0].success
     assert "target peak" in results[0].message.lower()
     assert not (src / "a.normalized.wav").exists()
+
+
+def test_disk_error_retry_never_deletes_unowned_temp_files(tmp_path, monkeypatch):
+    victim = tmp_path / "chameleon_keep.txt"
+    victim.write_text("user data, not disposable cache")
+    victim_dir = tmp_path / "chameleon_uploads"
+    victim_dir.mkdir()
+    nested = victim_dir / "keep.wav"
+    nested.write_bytes(b"RIFF")
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+
+    recovery = core.RecoveryManager(max_attempts=2, base_delay=0.0)
+    calls = []
+
+    def flaky_write():
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("No space left on device")
+        return "ok"
+
+    result, attempts = recovery.execute("write", flaky_write)
+
+    assert (result, attempts) == ("ok", 2)
+    assert victim.read_text() == "user data, not disposable cache"
+    assert nested.read_bytes() == b"RIFF"
