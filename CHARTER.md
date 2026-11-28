@@ -3457,3 +3457,22 @@ are skipped there with reasons: `'<'` is illegal in Windows file names
 inside it (3 chmod-555 tests), and `chmod(0o000)` sets read-only which
 does not block reads (1 test). `test_docs_synopsis` now reads
 `commands.md` as utf-8 instead of the locale codec.
+
+**Q (2026-11-28):** May `RecoveryManager` delete `/tmp/chameleon_*` to make
+space after a disk-full `OSError`?
+
+**A:** No. The retry path did exactly that: any file whose name started with
+`chameleon_` in the shared temp directory was unlinked, and files inside any
+matching directory were deleted before the directory itself was removed. A
+controlled probe with `chameleon_user_notes.txt` and
+`chameleon_uploads/keep.wav` lost both. The prefix does not establish
+ownership in a shared temp directory, the product has no general
+`chameleon_*` temp-file namespace whose contents it can know are disposable,
+and `/tmp/chameleon_state` may contain the recovery records this same
+subsystem writes. Retrying is still legitimate — another process or the
+operator may free space — but the tool must not destroy data to create that
+space. The automatic cleanup hook is therefore removed rather than narrowed.
+`tests/test_batch.py::test_disk_error_retry_never_deletes_unowned_temp_files`
+pins that a disk-full retry still succeeds while unowned matching files
+survive, and the recovery playbook now tells operators to inspect and remove
+only entries they can identify as their own disposable artifacts.

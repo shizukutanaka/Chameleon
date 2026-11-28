@@ -98,10 +98,10 @@ def guarded_operation(operation_name, func, *args, **kwargs):
   outside `$CHAMELEON_TRUSTED_ROOTS` is rejected before any read.
 - **Review Logs**: `tail -n 50 ~/.chameleon/logs/chameleon.log`
   (or `$CHAMELEON_LOG_DIR/chameleon.log`).
-- **Clear Stale Temp Data** (POSIX):
-  ```bash
-  sudo find /tmp -maxdepth 1 -type f -name 'chameleon_*' -mmin +30 -delete
-  ```
+- **Inspect Stale Temp Data** (POSIX): list `/tmp/chameleon_*` and remove
+  only entries you can identify as disposable artifacts from your own run.
+  Chameleon does not delete matches automatically: in a shared temp directory,
+  the prefix alone does not prove ownership.
 
 ## Escalation Guidance
 - If repeated failures occur in the same workflow, pause operations and open an incident report.
