@@ -29,7 +29,7 @@ from pathlib import Path
 import asyncio
 from typing import Union, Optional, Dict, List, Any, Tuple, Callable
 from dataclasses import dataclass
-from security_validator import SecurityValidator, SecurityConfig, _RESERVED_DEVICE_NAMES
+from security_validator import SecurityValidator, _RESERVED_DEVICE_NAMES
 
 # Module logger. Previously sourced from a separate "advanced_logging" module
 # that no longer exists; a standard logger keeps behaviour identical for the
@@ -210,8 +210,10 @@ class ProcessingResult:
     duration_ms: int = 0
 
 
-# Initialize the security validator with a default configuration
-security_validator = SecurityValidator(SecurityConfig())
+# Initialize the security validator from the environment configuration.
+# Passing a bare SecurityConfig() here used to bypass from_environment(),
+# so CHAMELEON_TRUSTED_ROOTS had no effect on the core processing path.
+security_validator = SecurityValidator()
 
 
 class MemoryManager:
