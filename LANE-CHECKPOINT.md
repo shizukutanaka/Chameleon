@@ -1,6 +1,6 @@
 # LANE-CHECKPOINT
 
-- 状態: 部分完了（実装・検証・commit 完了、push は認証不可で blocked）
+- 状態: 完了（実装・検証・commit・branch push 完了）
 - ブランチ: lane/chameleon-json-depth
 - 開始: 2026-12-17
 
@@ -16,4 +16,4 @@
 - pristine bare 全走: 3 failed / 623 passed / 37 skipped。修正後 bare 全走: 3 failed / 624 passed / 37 skipped。失敗3件は chmod 前提を root が無視する既知の環境要因で完全一致。
 - 修正後 numpy-only: 3 failed / 706 passed / 38 skipped。numpy+scipy: 3 failed / 801 passed / 14 skipped。いずれも同じ環境要因3件のみ。
 - `validation_test.py`: 6 passed / 0 failed。`python -m compileall -q .`: exit 0。
-- 詳細は REPORT.md。commit 済みだが push は未完了。
+- 詳細は REPORT.md。branch `lane/chameleon-json-depth` は GitHub へ push 済み。PR は作成していない。

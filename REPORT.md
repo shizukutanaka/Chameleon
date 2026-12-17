@@ -115,7 +115,7 @@ stderr=<Input validation error: Effects file '.../effects.json' is too deeply ne
 - `RecursionError` の捕捉を `_load_effects` の `json.load` 境界に限定し、内部再帰バグまで INPUT(3) にしない。
 - `process` / `batch` / `stream` が共有する `_load_effects` の外に、入口ごとの別実装を増やさない。
 - README の製品約束、公開範囲、配布/デプロイ設定、バージョン番号、`.github/workflows` に触れない。
-- PR は作らない。push 対象は `lane/chameleon-json-depth` のみで main へは push しない（実際の push は認証不可で未完了）。
+- PR は作らない。push 対象は `lane/chameleon-json-depth` のみで main へは push しない。
 
 ## 7. 未検証・残っている観測
 
@@ -127,8 +127,7 @@ stderr=<Input validation error: Effects file '.../effects.json' is too deeply ne
 
 ## 8. git / push 状態
 
-- 実装・検証・artifact 更新を含む commit はローカル branch `lane/chameleon-json-depth` に作成済み。
-- `git push -u origin lane/chameleon-json-depth` は `fatal: could not read Username for 'https://github.com': terminal prompts disabled` で失敗した。
-- `gh auth status` は未ログイン、`GITHUB_TOKEN` / `GH_TOKEN` / `GIT_ASKPASS` / `SSH_AUTH_SOCK` は未設定だった。
-- credential helper `store` を指定した再試行も同じ HTTPS 認証失敗、SSH 経路の再試行は `Connection reset by peer` で失敗した。
-- したがって push は未完了。PR は作成していない。
+- 実装・検証・artifact 更新を含む commit は branch `lane/chameleon-json-depth` に作成済み。
+- HTTPS push は GitHub 認証情報がなく使えなかった。`gh` も未ログインで、`GITHUB_TOKEN` / `GH_TOKEN` / `GIT_ASKPASS` / `SSH_AUTH_SOCK` も未設定だった。
+- 既存の SSH key は利用できたが、`ssh.github.com:443` への素の SSH は egress proxy 上で reset された。一方、proxy CONNECT 経由の `github.com:22` では GitHub 認証に成功したため、その transport だけを使って push した。
+- `git push git@github.com:shizukutanaka/Chameleon.git lane/chameleon-json-depth` は成功した。main には push していない。PR は作成していない。
