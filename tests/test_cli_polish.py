@@ -137,6 +137,19 @@ def test_effects_file_with_bad_json_is_input_error(tmp_path):
     assert "Input validation error" in result.stderr
 
 
+def test_deeply_nested_effects_json_is_input_error_not_traceback(tmp_path):
+    # Depth 10000 makes json.load itself raise RecursionError. That is still
+    # malformed user input for this CLI: it must be classified INPUT(3), not
+    # escape as an internal traceback.
+    wav = write_sine_wave(tmp_path / "tone.wav")
+    depth = 10000
+    fx = _write_effects(tmp_path, '{"x":' + "[" * depth + "0" + "]" * depth + "}")
+    result = _run("process", str(wav), "--effects", str(fx), cwd=str(tmp_path))
+    assert result.returncode == 3  # ExitCode.INPUT
+    assert "Input validation error" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
 def test_effects_file_with_non_object_effect_is_input_error(tmp_path):
     # '{"compression": "x"}' used to crash inside apply_effects with
     # "'str' object has no attribute 'get'" and exit 1.

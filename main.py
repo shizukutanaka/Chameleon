@@ -188,6 +188,11 @@ def _load_effects(effects_path: str) -> Dict[str, Any]:
         raise ValueError(
             f"Effects file '{effects_path}' is not valid JSON: {exc}"
         ) from exc
+    except RecursionError as exc:
+        raise ValueError(
+            f"Effects file '{effects_path}' is too deeply nested to parse "
+            f"on this Python runtime"
+        ) from exc
     except OSError as exc:
         raise ValueError(f"Cannot read effects file '{effects_path}': {exc}") from exc
 

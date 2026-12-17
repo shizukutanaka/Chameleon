@@ -3498,3 +3498,21 @@ and within it the operation must mean the whole file. The fixed caps are
 removed.
 `tests/test_long_file_normalization.py` pins the late-peak case; it failed
 on pristine main with the 95.1975 gain and passes after the change.
+
+
+**Q (2026-12-17, effects input depth):** When `json.load` itself raises
+`RecursionError` on a deeply nested effects file, should the CLI invent a
+separate depth policy or treat it as malformed input?
+
+**A:** Treat it as malformed input. The file is user-supplied configuration,
+and the CLI's contract for unreadable or malformed effects JSON is INPUT(3)
+with a concise validation message. A fixed depth cap would be a second,
+arbitrary policy and would have to duplicate the JSON parser's token-level
+nesting accounting just to reject input the runtime already proves it cannot
+parse. `_load_effects` therefore catches `RecursionError` from `json.load` and
+re-raises `ValueError`, which every caller already maps to
+`Input validation error` / INPUT(3). Shallow and otherwise valid effects files
+are unaffected; no new dependency or pre-parser is introduced.
+`tests/test_cli_polish.py::test_deeply_nested_effects_json_is_input_error_not_traceback`
+failed against the pristine implementation with exit 1 and a raw traceback,
+and passes after the conversion.
