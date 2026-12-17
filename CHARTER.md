@@ -3617,3 +3617,32 @@ representations that the existing reader handles correctly.
 `tests/test_workflow_task_shape.py` failed
 against pristine main — including the raw `AttributeError`/`KeyError`/`TypeError`
 cases — and passes after the boundary checks.
+
+**Q (2026-12-18, trim output atomicity):** May trim write directly over its
+destination while copying the selected sample range, so a mid-write failure
+can replace a good pre-existing output with a partial one?
+
+**A:** No. Trim has one logical production writer: all public entry points
+(the synchronous and asynchronous core APIs, the core CLI, `main.py process
+--trim`, the synchronous/asynchronous batch processors, and the parallel
+batch adapter) converge on `WAVProcessor.trim_silence` and then
+`_extract_audio_range`. Controlled failure injection into the second output
+write reproduced the P-06 defect on every representative entry point: the
+existing valid output was truncated and replaced by a 61-byte partial WAV
+fragment. A separate end-to-end CLI probe used `RLIMIT_FSIZE` as a real
+write failure and left 64 partial bytes at the destination in both the core
+CLI and `main.py process --trim` paths. `_extract_audio_range` now stages
+through the existing `atomic_output_path` sibling-temporary-file helper and
+publishes with `os.replace` only after the copy completes. The helper needed
+no change: trim is the same same-directory, same-suffix streaming shape that
+normalize and mono already use, so no new atomicity mechanism was introduced.
+Output naming, trimming boundaries, format handling, success results, and
+error classification are unchanged. Atomic publication does replace the
+destination inode rather than writing in place, so prior destination metadata
+is not preserved; the staged file carries the helper's restrictive 0600 mode.
+That is the existing helper contract already accepted for normalize and mono,
+not a new trim-specific metadata policy. A symlinked destination remains
+refused before staging rather than being silently replaced.
+`tests/test_trim_atomic.py` pins the direct and batch partial-write cases,
+successful replacement, and symlink refusal; both failure tests destroyed the
+pre-existing output on pristine main and preserve it after the change.

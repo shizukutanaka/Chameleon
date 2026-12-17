@@ -1510,7 +1510,9 @@ class WAVProcessor:
             sample_count * frame_size, max(0, info.data_size - start_byte)
         )
 
-        with open(input_path, "rb") as src, open_secure(output_path, "wb") as dst:
+        with atomic_output_path(output_path) as staged_output_path, open(
+            input_path, "rb"
+        ) as src, open_secure(staged_output_path, "wb") as dst:
             self._copy_patched_header(src, dst, info, new_data_size)
 
             src.seek(info.data_offset + start_byte)
