@@ -359,3 +359,27 @@ def test_condition_expression_in_on_non_iterable_is_typed():
             _evaluate_condition_expression(bad, {})
 
     assert _evaluate_condition_expression('"x" in results["t"].status', {}) is False
+
+
+@pytest.mark.parametrize("payload", ["[]", "null", "3", "\"text\""])
+def test_workflow_json_rejects_non_object_top_level(tmp_path, payload):
+    path = tmp_path / "workflow.json"
+    path.write_text(payload)
+
+    with pytest.raises(ValueError, match="top-level must be an object"):
+        ba.WorkflowBuilder().from_json(str(path))
+
+
+@pytest.mark.parametrize("config", [[], None, 3, "text"])
+def test_workflow_dict_rejects_non_mapping_top_level(config):
+    with pytest.raises(ValueError, match="top-level must be an object"):
+        ba.WorkflowBuilder().from_dict(config)
+
+
+def test_workflow_valid_top_level_object_still_loads():
+    workflow = ba.WorkflowBuilder().from_dict({"id": "w", "tasks": []})
+
+    assert workflow.id == "w"
+    assert workflow.name == "w"
+    assert workflow.tasks == []
+    assert workflow.type is ba.WorkflowType.SEQUENTIAL

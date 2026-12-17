@@ -1,19 +1,20 @@
 # LANE-CHECKPOINT
 
-- 状態: 完了（実装・検証・commit・branch push 完了）
-- ブランチ: lane/chameleon-json-depth
-- 開始: 2026-12-17
+- 状態: 完了（実装・検証・commit 済み。push は HTTPS 認証失敗のため未実施で停止）
+- ブランチ: lane/chameleon-manifest-shape
+- 開始: 2026-12-18
+- 基点: origin/main 5bb4181
 
 ## 段階
-- [x] pristine 実測完了（probe: exit 1 + raw RecursionError traceback）
-- [x] 回帰テスト先行追加完了（pristine 相当で 1 failed を確認）
-- [x] 実装完了（回帰テスト pass）
-- [x] 最終検証完了
+- [x] レーン開始・現状把握
+- [x] pristine 実測（workflow top-level list/scalar、manifest top-level list で素の AttributeError を確認）
+- [x] 回帰テスト先行追加（修正前 12 failed / 2 passed、追加 positive 2件のみ通過）
+- [x] 実装（workflow/manifest top-level を理由つき ValueError へ）
+- [x] 最終検証（対象テスト、3構成全走、compileall、validation_test、diff check）
+- [x] commit（実装 commit f572b5a）
+- [x] push 試行と結果記録（exit 128: HTTPS 認証不可、指示どおり停止）
 
 ## 再開メモ
-- 修正対象は `main.py:_load_effects`。`json.load` の `RecursionError` を `ValueError` へ変換し、既存の `Input validation error` / INPUT(3) 経路に載せた。
-- 追加テストは `tests/test_cli_polish.py::test_deeply_nested_effects_json_is_input_error_not_traceback`。
-- pristine bare 全走: 3 failed / 623 passed / 37 skipped。修正後 bare 全走: 3 failed / 624 passed / 37 skipped。失敗3件は chmod 前提を root が無視する既知の環境要因で完全一致。
-- 修正後 numpy-only: 3 failed / 706 passed / 38 skipped。numpy+scipy: 3 failed / 801 passed / 14 skipped。いずれも同じ環境要因3件のみ。
-- `validation_test.py`: 6 passed / 0 failed。`python -m compileall -q .`: exit 0。
-- 詳細は REPORT.md。branch `lane/chameleon-json-depth` は GitHub へ push 済み。PR は作成していない。
+- `git push origin lane/chameleon-manifest-shape` は `fatal: could not read Username for 'https://github.com': terminal prompts disabled` で失敗。PR は未作成、main push なし。
+- 全走の失敗は3構成とも既知 chmod/root 3件のみ。numpy-only 初回の uvicorn 失敗は blocker 過剰遮断の harness 要因で、狭窄 blocker 再実行で消えた。
+- 詳細は REPORT.md。取り込み側で SSH transport 等を使って branch を読み戻す必要がある。

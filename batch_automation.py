@@ -23,6 +23,7 @@ from enum import Enum
 from datetime import datetime
 from pathlib import Path
 import hashlib
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
 import logging
 from logging.handlers import RotatingFileHandler
@@ -992,6 +993,12 @@ class WorkflowBuilder:
 
     def from_dict(self, config: Dict[str, Any]) -> Workflow:
         """Build workflow from dictionary"""
+        if not isinstance(config, Mapping):
+            raise ValueError(
+                "Workflow configuration top-level must be an object, "
+                f"got {type(config).__name__}"
+            )
+
         tasks = []
 
         for task_config in config.get("tasks", []):

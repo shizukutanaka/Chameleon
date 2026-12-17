@@ -416,6 +416,12 @@ class IntegrityVerifier:
         with open(manifest_path, "r") as f:
             manifest = json.load(f)
 
+        if not isinstance(manifest, dict):
+            raise ValueError(
+                "Manifest top-level must be an object, "
+                f"got {type(manifest).__name__}"
+            )
+
         all_valid = True
         issues = []
 

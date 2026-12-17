@@ -15,6 +15,8 @@ import struct
 import wave
 from pathlib import Path
 
+import pytest
+
 from tests._helpers import write_sine_wave
 
 from advanced_validation import DeepFileInspector
@@ -213,6 +215,29 @@ def test_create_manifest_still_covers_existing_files(tmp_path):
     path = verifier.create_manifest([real], "m")
     manifest = json.loads(path.read_text())
     assert len(manifest) == 1 and str(real) in manifest
+
+
+@pytest.mark.parametrize("payload", ["[]", "null", "3", "\"text\""])
+def test_verify_manifest_rejects_non_object_top_level(tmp_path, payload):
+    from advanced_validation import IntegrityVerifier
+
+    manifest_path = tmp_path / "broken.json"
+    manifest_path.write_text(payload)
+    verifier = IntegrityVerifier(manifest_dir=tmp_path / "manifests")
+
+    with pytest.raises(ValueError, match="top-level must be an object"):
+        verifier.verify_manifest(manifest_path)
+
+
+def test_verify_manifest_valid_object_still_verifies(tmp_path):
+    from advanced_validation import IntegrityVerifier
+
+    real = tmp_path / "real.wav"
+    write_sine_wave(real)
+    verifier = IntegrityVerifier(manifest_dir=tmp_path / "manifests")
+    path = verifier.create_manifest([real], "m")
+
+    assert verifier.verify_manifest(path) == (True, [])
 
 
 def test_sanitize_preserves_data_after_odd_sized_fmt(tmp_path):

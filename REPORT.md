@@ -1,98 +1,136 @@
-# Chameleon effects JSON 深ネスト修正レポート
+# Chameleon manifest／workflow top-level 形検査レポート
 
-- レーン: `lane/chameleon-json-depth`
-- 対象: Chameleon pristine main `9c1d643`
-- 実測日: 2026-12-17
-- 実施範囲: 第44波 REPORT.md の P-03（effects JSON の深いネストで `json.load` が `RecursionError` になり、CLI が INPUT(3) ではなく raw traceback で落ちる）1件だけ
+- レーン: `lane/chameleon-manifest-shape`
+- 対象: Chameleon pristine main `5bb4181`
+- 実測日: 2026-12-18
+- 実施範囲: 第3サイクル next_focus (1) の、manifest／workflow 読み込みで top-level が想定外でも検査されず raw `AttributeError` になる欠陥（P-04）1件だけ
 
 ## 1. 欠陥の再確認
 
-pristine `9c1d643` の worktreeで、深さ 10000 の JSON array を unknown effect の値に入れた effects file を作り、bare venv の Python 3.12.3 から `process` を実行した。
+pristine `5bb4181` と同じコードに対し、bare venv の Python から直接 probe した。初回実測レポートが「manifest top-level list」として記録していた対象は `advanced_validation.py:IntegrityVerifier.verify_manifest`、workflow 側は `batch_automation.py:WorkflowBuilder` だったため、この1件の欠陥群として両方の入口を確認した。
+
+pristine の結果は次のとおりだった。
 
 ```text
-{"x":[[[[...0...]]]]}
+workflow json top-level list:  AttributeError: 'list' object has no attribute 'get'
+workflow json top-level scalar: AttributeError: 'int' object has no attribute 'get'
+workflow dict top-level list:  AttributeError: 'list' object has no attribute 'get'
+manifest top-level list:       AttributeError: 'list' object has no attribute 'items'
+workflow valid empty dict-shaped: OK ('w', 'w', 0, 'sequential')
 ```
 
-結果は exit 1 で、stderr の先頭が `Traceback (most recent call last):`、最終的に `RecursionError: maximum recursion depth exceeded while decoding a JSON array from a unicode string` だった。利用者向けの `Input validation error` と INPUT(3) ではなく、CLI が内部例外を露出していた。第44波の probe 実測どおり再現した。
+JSON としては valid でも、workflow/manifest の意味では object ではない入力が、理由を示す入力エラーではなく dict-only の `.get`／`.items` アクセスから素の `AttributeError` になっていた。第3サイクルの patterns 実測どおり再現した。
 
-先に追加した回帰テスト `tests/test_cli_polish.py::test_deeply_nested_effects_json_is_input_error_not_traceback` は、修正前の実装で意図どおり失敗した。
+先に追加した回帰テストも pristine 相当の実装で意図どおり失敗した。
 
-- 期待: exit 3 / `Input validation error` / traceback なし
-- 実際: exit 1 / raw `RecursionError` traceback
-- 実行結果: `1 failed in 3.26s`
+```text
+12 failed, 2 passed, 30 deselected in 0.48s
+```
+
+失敗12件は workflow JSON top-level 4形、workflow direct input 4形、manifest JSON top-level 4形。pass した2件は後述する正常系 control で、追加テストが最初から通る空テストではないことを確認した。
 
 ## 2. 修正内容
 
-`main.py:_load_effects` で `json.load` から投げられる `RecursionError` を捕捉し、既存の malformed input と同じ `ValueError` へ変換した。`_load_effects` の呼び出し側は `process` / `batch` / `stream` のいずれも既に `ValueError` を `Input validation error` / INPUT(3) へ写像するため、分類ロジックや exit code 表には手を入れていない。
+### workflow (`batch_automation.py`)
 
-追加した回帰テストは、深さ 10000 の effects JSON が次を満たすことを固定する。
+`WorkflowBuilder.from_dict` の入口で、top-level が `collections.abc.Mapping` でない入力を次の形の `ValueError` で拒否するようにした。
 
-- exit code が 3（INPUT）
-- stderr に `Input validation error` が出る
-- stderr に `Traceback` が出ない
+```text
+Workflow configuration top-level must be an object, got list
+```
 
-判断理由は `CHARTER.md` §9 に記録した。新規依存、JSON pre-parser、固定 depth cap、README/仕様/配布設定/バージョン番号の変更はない。
+`from_json` と `from_yaml` はどちらも `from_dict` に集約されているため、JSON/YAML/direct dict の3入口で同じ判定になる。新しい依存、schema ライブラリ、独自 parser は追加していない。`dict` だけでなく `MappingProxyType` のような mapping input は従来どおり受理されることを別途 probe で確認した。
+
+### manifest (`advanced_validation.py`)
+
+`IntegrityVerifier.verify_manifest` で `json.load` 直後に top-level を検査し、dict/object でない入力を次の形の `ValueError` で拒否するようにした。
+
+```text
+Manifest top-level must be an object, got list
+```
+
+### 入力エラー分類の解釈
+
+これらは CLI dispatcher に wired されていない library/orphan 入口なので、main.py の `ExitCode.INPUT` を直接返す経路は存在しない。そのため、既存の malformed input と同じ Python レベルの入力エラー分類である `ValueError` に揃え、呼び出し側が INPUT(3) へ写像できる理由つきエラーにした。素の `AttributeError`／`TypeError` を内部実装の事故として漏らさないことが今回の境界である。判断は `CHARTER.md` §9 に記録した。
 
 ## 3. 負の確認
 
-負の確認は probe と回帰テストの両方で行った。
-
-| 確認 | pristine `9c1d643` の結果 |
+| 確認 | pristine `5bb4181` の結果 |
 | --- | --- |
-| CLI probe（`process` + 深さ 10000 effects JSON） | exit 1、raw traceback、`RecursionError` |
-| 追加回帰テスト | 1 failed |
+| direct probe: workflow top-level list/scalar | raw `AttributeError` |
+| direct probe: manifest top-level list | raw `AttributeError` |
+| 追加回帰テスト14件のうち不正形12件 | 12 failed |
+| 正常系 control 2件 | pass（欠陥とは無関係に従来挙動） |
 
-したがって、追加テストは最初から通っていた空テストではなく、pristine の欠陥を検出できる。
+修正後は同じ probe で次を確認した。
+
+```text
+workflow json top-level list:  ValueError: Workflow configuration top-level must be an object, got list
+workflow json top-level scalar: ValueError: Workflow configuration top-level must be an object, got int
+workflow dict top-level list:  ValueError: Workflow configuration top-level must be an object, got list
+manifest top-level list:       ValueError: Manifest top-level must be an object, got list
+workflow valid empty dict-shaped: OK ('w', 'w', 0, 'sequential')
+```
+
+YAML についても full venv で `[]` を読ませ、`ValueError: Workflow configuration top-level must be an object, got list` になることを確認した。`id: y`・`tasks: []` の正常 YAML は従来どおり `Workflow(id='y', tasks=[], type=sequential)` として読めた。
+
+なお、workflow の `tasks` 要素そのものが object でない場合（例: `tasks: ["bad"]`）は、今回の top-level 対象外の残観察として raw `AttributeError` が残る。これは初回実測では P-02 側にも分類されていた要素検査の問題であり、今回の「top-level 形検査」1件に混ぜない。
 
 ## 4. 修正後の検証
 
-### CLI probe
+### 対象テスト
 
-修正後、同じ深さ 10000 effects JSONで `process` を実行すると次になった。
+bare venv:
 
 ```text
-rc=3
-stdout=<>
-stderr=<Input validation error: Effects file '.../effects.json' is too deeply nested to parse on this Python runtime>
+PYTHONPATH=. .../bare/bin/python -m pytest -q tests/test_batch_automation.py tests/test_advanced_validation_integration.py
+44 passed in 1.04s
 ```
 
-`batch ... effects --effects ...` でも exit 3 と同じ validation message を確認した。batch 側では入力走査済みの `Found 1 audio files` が stdout に出るが、raw traceback はなく、exit code と error 形は INPUT(3) に揃った。
+full venv（numpy+scipy）:
 
-### 個別テスト
+```text
+PYTHONPATH=. .../full/bin/python -m pytest -q tests/test_batch_automation.py tests/test_advanced_validation_integration.py
+44 passed in 1.24s
+```
 
-- 追加回帰テスト単体: `1 passed in 1.20s`
-- effects 周辺を含む bare 対象実行（`tests/test_cli_polish.py` / `tests/test_effect_dependencies.py` / `tests/test_cli_parity.py`）: `69 passed, 8 skipped in 17.85s`
-- numpy+scipy venvでの浅い正常 effects / 既存の不正形テスト4件: `4 passed in 15.79s`
-  - `test_eq_effect_accepts_list_of_bands`
-  - `test_reverb_effect_on_stereo_input`
-  - `test_effects_file_with_bad_json_is_input_error`
-  - `test_effects_file_with_non_object_top_level_is_input_error`
+追加した正常系 control は、valid object workflow が従来どおり build できること、valid manifest が `(True, [])` で verify できることを固定する。MappingProxyType の workflow も手動 probe で受理されることを確認した。
 
-浅い正常な effects が従来どおり処理されることは、上記4件に加え、全走で effects 関連テストが失敗集合に入っていないことで確認した。
+### pytest 件数
+
+レーン指示には基点 collected として bare 647 / numpy-only 737 / numpy+scipy 814 とあったが、CLAUDE.md の「re-run, never trust」に従い `git archive 5bb4181` を展開した pristine tree で同じ venv・blocker を使って再測定した。実測は bare 648 / numpy-only 738 / numpy+scipy 815 collected だった。以下はこの再測定値を基点にする。
+
+| 構成 | pristine collected | 修正後 collected | 差 |
+| --- | ---: | ---: | ---: |
+| bare | 648 | 662 | +14 |
+| numpy-only | 738 | 752 | +14 |
+| numpy+scipy | 815 | 829 | +14 |
+
+追加した test case は workflow 9件（JSON 4、direct input 4、正常系1）と manifest 5件（不正形4、正常系1）の計14件なので、collected の増分と一致する。テスト件数は減っていない。
 
 ### pytest 全走
 
-全走は並列実行したため実行時間同士は比較しない。numpy-only の初回実行は、レーン外のローカル blocker が `uvicorn` まで test process 内で import 不可にし、`test_server_banner_not_printed_when_uvicorn_missing` を harness 要因で追加失敗させた。製品コードではなく blocker 側の過剰遮断なので、scipy/librosa/soundfile/pyaudio だけを遮る blocker に修正して再実行した。下表は再実行後の値である。
-
-| 構成 | 結果 | 失敗集合 |
+| 構成 | 実行結果 | 失敗集合 |
 | --- | --- | --- |
-| pristine bare（`git archive 9c1d643` を展開した比較用 tree） | 3 failed, 623 passed, 37 skipped, 11 subtests passed | 既知の chmod/root 3件 |
-| 修正後 bare | 3 failed, 624 passed, 37 skipped, 11 subtests passed | 既知の chmod/root 3件のみ |
-| 修正後 numpy-only（full venv + scipy等 blocker） | 3 failed, 706 passed, 38 skipped, 11 subtests passed | 既知の chmod/root 3件のみ |
-| 修正後 numpy+scipy（full venv） | 3 failed, 801 passed, 14 skipped, 11 subtests passed | 既知の chmod/root 3件のみ |
+| bare | 3 failed, 638 passed, 37 skipped, 11 subtests passed in 291.21s | 既知の chmod/root 3件のみ |
+| numpy-only（full venv + scipy/librosa/soundfile/pyaudio blocker） | 3 failed, 720 passed, 38 skipped, 11 subtests passed in 158.32s | 既知の chmod/root 3件のみ |
+| numpy+scipy（full venv） | 3 failed, 815 passed, 14 skipped, 11 subtests passed in 393.92s | 既知の chmod/root 3件のみ |
 
-失敗3件はいずれの構成でも同じだった。
+失敗3件は全構成で同一だった。
 
 - `tests/test_exit_codes.py::test_output_dir_that_is_unwritable_exits_input`
 - `tests/test_midi.py::test_midi_output_into_unwritable_dir_exits_input`
 - `tests/test_personal_config.py::test_an_unreadable_config_file_is_a_clear_error`
 
-これらは chmod による読み取り/書き込み禁止を前提にするが、この VM は root 実行で権限ビットを無視できるため失敗する既知の環境要因である。pristine bare と修正後 bare で失敗集合は完全一致し、修正後は追加テスト分だけ passed が 1 増えた。テストを削除・skip・mock で隠す変更はしておらず、件数は減っていない。numpy-only / numpy+scipy でも失敗集合は同じ3件に留まった。
+これらは chmod による読み取り/書き込み禁止を前提にするが、この VM は root 実行で権限ビットを無視できるため失敗する既知の環境要因である。pristine の失敗集合としてレーン指示に明示された3件と一致し、今回の変更による追加失敗はない。
+
+numpy-only は最初、レーン外の既存 blocker `~/workspace/tmp-work/.chameleon-blockers/numpy_only` が `uvicorn` まで test process 内で import 不可にするため、`test_server_banner_not_printed_when_uvicorn_missing` が harness 要因で追加失敗した（4 failed, 719 passed）。製品コードではなく blocker 側の過剰遮断なので、scipy/librosa/soundfile/pyaudio だけを遮る lane-local blocker `/tmp/ch-shape-blockers/numpy_only` を作って再実行した。表は再実行後の値である。
 
 ### その他のゲート
 
 - `/home/hatch/workspace/tmp-work/chameleon-venvs/bare/bin/python -m compileall -q .`: exit 0
-- `TMPDIR=<worktree内> .../bare/bin/python validation_test.py`: 6 passed / 0 failed、exit 0
+- `/home/hatch/workspace/tmp-work/chameleon-venvs/bare/bin/python validation_test.py`: 6 passed / 0 failed、exit 0
+- `git diff --check`: exit 0
 
 今回は DSP/numeric 変更ではないため `-W error::RuntimeWarning` の追加全走は行っていない。
 
@@ -100,10 +138,11 @@ stderr=<Input validation error: Effects file '.../effects.json' is too deeply ne
 
 | 案 | 選ばなかった理由 |
 | --- | --- |
-| 固定 depth cap を新設し、JSON parse 前に独自 scanner で深さを数える | json の token 解釈を二重実装する必要があり、scanner 自体のずれが新しい入力判定バグになる。閾値は製品仕様として根拠を持たず、runtime が parse できる入力まで拒否しかねない。 |
-| `json.load` 後に iterative depth validator を追加する | 今回の欠陥では `json.load` 自体が先に `RecursionError` になるため、後段 validator だけでは到達しない。 |
-| CLI 最上位で `RecursionError` を広く捕捉する | 入力ファイル由来でも内部バグ由来でも同じ INPUT(3) に化かし、内部再帰バグを隠す。捕捉は `_load_effects` の入力境界に限定すべき。 |
-| effects JSON を schema validation へ全面移行する | 既存の effect 別検証と unknown effect warning の振る舞いを広く変えるため、今回の1件の範囲を超える。 |
+| top-level 不正を空 object として読み替える | 壊れた設定を silent success にし、P-04 の「黙って誤動作する」側へ悪化させる。 |
+| JSON/YAML schema validator を新規導入する | zero-dependency core の方針に反し、今回の top-level 欠陥1件に対して過剰。既存の effect スキーマや workflow 実行意味論まで触れる。 |
+| `tasks` 要素・manifest entry 値の深い schema まで同時に検査する | 初回実測では残る P-02/要素検査側の問題で、今回の top-level 形検査という指示範囲を超える。tuple/generator など direct API の従来受理形まで巻き込む設計判断が必要。 |
+| batch_automation 側に独自の exit code を足す | orphan library に CLI 終了コードを持ち込むと製品全体の `ExitCode` 設計と分岐する。caller が INPUT(3) へ写像できる `ValueError` に留める。 |
+| `AttributeError` を broad catch して `ValueError` に包む | 内部バグまで入力エラーに化かす。今回はアクセス前の入口で形を検査し、例外変換ではなく fail-closed validation にした。 |
 
 ## 6. 暗黙の不変条件
 
@@ -111,23 +150,31 @@ stderr=<Input validation error: Effects file '.../effects.json' is too deeply ne
 
 - テストを弱めない。assertion 削除、skip 追加、失敗の mock 隠蔽をしない。
 - zero-dependency core を維持する。新規依存を追加しない。
-- 浅い正常な effects JSON、不正 JSON、non-object top-level、effect 別 schema の既存挙動を変えない。
-- `RecursionError` の捕捉を `_load_effects` の `json.load` 境界に限定し、内部再帰バグまで INPUT(3) にしない。
-- `process` / `batch` / `stream` が共有する `_load_effects` の外に、入口ごとの別実装を増やさない。
+- 正常な object top-level の workflow/manifest、valid YAML/JSON、Mapping 実装を渡す direct input の挙動を変えない。
+- workflow engine の実行意味論、scheduler、AST evaluator、manifest の checksum/size 判定には触れない。
+- 入口で shape を検査するだけで、`tasks` 要素や manifest entry 値の深い schema には踏み込まない。
 - README の製品約束、公開範囲、配布/デプロイ設定、バージョン番号、`.github/workflows` に触れない。
-- PR は作らない。push 対象は `lane/chameleon-json-depth` のみで main へは push しない。
+- `CHARTER.md` には判断記録だけを追記し、PRODUCT_ANALYSIS.md の件数問題など他の next_focus には触れない。
+- PR は作らない。push 対象は `lane/chameleon-manifest-shape` のみで main へは push しない。
 
 ## 7. 未検証・残っている観測
 
-- chmod 前提の3テストが non-root 環境で通ることは、この root VM では再確認できていない。pristine/修正後で一致し、repo の既知記録とも一致するため環境要因として扱った。
-- full venvには numpy/scipy はあるが librosa/soundfile/fastapi はなく、`[audio]` / `[api]` の完全な extra 構成は未検証。
-- `.github/workflows` 相当の CI は実行していない。repo の既存注意どおり stale workflow には触れていない。
-- runtime が parse できる範囲の深い JSONは、今回の修正後も parse される。固定 depth cap や effects file size limit は今回の範囲外であり、巨大な JSON 自体の資源消費は別課題として残る。
-- `batch` は effects file を読む前に `Found ... audio files` を stdout へ出す。これは既存の出力順序であり、今回の traceback 修正とは分離して残した。
+- chmod 前提3件について、non-root 環境での再実行はしていない。pristine 既知集合との一致と repo の既存記録から環境要因と切り分けた。
+- `.github/workflows/ci-cd.yml` は repo の記録どおり stale/broken とみなし、触れていない。CI 実行もしていない。
+- `[audio]` extra の librosa/soundfile、PyAudio streaming、FastAPI/uvicorn を実際に入れた API 構成は未検証。full venv には今回 numpy/scipy はあるが librosa/soundfile/fastapi/uvicorn は入っていない。
+- workflow `tasks` の要素形、manifest entry 値の内部形など top-level より深い schema は未検証・未修正。特に `tasks: ["bad"]` は依然 raw `AttributeError` になることを probe で確認している。今回の範囲外の残観察である。
+- これらの入口は CLI dispatcher に接続されていないため、`ValueError` が実際に INPUT(3) へ写像される end-to-end 経路は検証できない。写像可能な例外種別と理由文字列までが今回の検証範囲。
 
-## 8. git / push 状態
+## 8. ループへの還元（RSI の型として効きそうな学び）
 
-- 実装・検証・artifact 更新を含む commit は branch `lane/chameleon-json-depth` に作成済み。
-- HTTPS push は GitHub 認証情報がなく使えなかった。`gh` も未ログインで、`GITHUB_TOKEN` / `GH_TOKEN` / `GIT_ASKPASS` / `SSH_AUTH_SOCK` も未設定だった。
-- 既存の SSH key は利用できたが、`ssh.github.com:443` への素の SSH は egress proxy 上で reset された。一方、proxy CONNECT 経由の `github.com:22` では GitHub 認証に成功したため、その transport だけを使って push した。
-- `git push git@github.com:shizukutanaka/Chameleon.git lane/chameleon-json-depth` は成功した。main には push していない。PR は作成していない。
+1. **「top-level」「要素」「値域」を分けて欠陥票に書く。** Chameleon では top-level object の欠陥と `tasks` 要素 object の欠陥が近接しているが、修正範囲と残観察を分けないと、1件のレーンが schema 全体へ膨らむ。
+2. **orphan module でも入力境界の例外型は製品作法に揃える。** CLI に wired されていないことは raw traceback を許す理由にならない。ただし exit code までは library に持ち込まず、caller が写像できる `ValueError` に留めるのが境界だった。
+3. **blocker は必要最小限にしないと製品欠陥ではなく harness 欠陥を作る。** 今回の numpy-only 初回失敗は `uvicorn` まで遮る blocker が原因で、製品コードと無関係だった。依存構成テストでは blocker の対象リストも検証記録に残す必要がある。
+4. **基点件数は再測定する。** 指示文の collected 647/737/814 と、実際の pristine `5bb4181` の 648/738/815 が1件ずつずれていた。レーン内で archive から再測定したおかげで、追加14件の判定を実測同士で行えた。
+
+## 9. git / push 状態
+
+- 実装・検証・初版レポート commit: `f572b5a`（`fix(input): reject non-object manifest and workflow roots`）
+- push 実行コマンド: `git push origin lane/chameleon-manifest-shape`
+- push 結果: 失敗（exit 128）。この clone の origin は HTTPS で、non-interactive 環境では認証情報を読めず `fatal: could not read Username for 'https://github.com': terminal prompts disabled` だった。
+- レーン指示どおり、認証失敗を記録してここで停止する。PR は作成していない。main へも push していない。branch 内容の取り込み/transport 対処は本体側へ委ねる。
