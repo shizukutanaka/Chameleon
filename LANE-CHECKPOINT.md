@@ -1,21 +1,12 @@
-# LANE-CHECKPOINT
+状態: 完了
 
-- 状態: 完了（実装・検証・実装 commit 済み。push は HTTPS 認証失敗のため未実施で停止。REPORT/checkpoint も handoff commit に記録）
-- ブランチ: lane/chameleon-normalize-atomic
-- 開始: 2026-12-18
-- 基点: origin/main 89d13a9
+済んだこと:
+- pristine main fb4a962 で workflow tasks 要素の形違いを probe し、非 object 要素の素の AttributeError、id/function 欠損の KeyError/AttributeError、nested function の TypeError、型違い field の受理を実測した。
+- 回帰テスト `tests/test_workflow_task_shape.py`（52件）を追加し、pristine archive では3構成とも `50 failed, 2 passed`、修正後は3構成とも `52 passed` を確認した。
+- `WorkflowBuilder.from_dict` の共通入口に要素位置つき ValueError の形検証を実装した。correct/minimal/complete workflow と module demo の valid DAG は受理/実行できることを確認した。
+- compileall、validation_test.py、targeted `-W error::RuntimeWarning`、3構成 pytest 全走を実行した。collected は bare 718 / numpy-only 808 / numpy+scipy 885 で、基点からそれぞれ +52。失敗集合は3構成とも既知の chmod/root 環境3件のみ。
+- 実装コミット `0d0de808f9d2bbfcdf1ccf7c51a5d666b6b281b2` を作成した。
+- `git push origin lane/chameleon-tasks-shape` は HTTPS 認証不可で exit 128（`could not read Username for 'https://github.com'`）だった。REPORT.md に詳細を記録した。
 
-## 段階
-- [x] レーン開始・現状把握（前レーンのチェックポイントを確認し、今レーン用に更新）
-- [x] pristine 実測（normalize 出力の直接書き込み箇所と部分出力再現）
-- [x] 回帰テスト先行追加
-- [x] 実装（normalize 出力の原子的書き込み）
-- [x] 最終検証（対象テスト、3構成全走、compileall、validation_test、diff check）
-- [x] commit（実装 commit 7cdfe41c9b76f7bfe964976e7f564e288754583d）
-- [x] push 試行と結果記録（exit 128: HTTPS 認証不可、指示どおり停止）
-
-## 再開メモ
-- 済んだこと: REPORT.md 完成。handoff artifacts commit 済み。3構成とも失敗集合は pristine 既知の chmod/root 3件のみ。collected は bare 666 / numpy-only 756 / numpy+scipy 833 で、基点から各 +4。
-- いまやっていること: なし。
-- 次にやること: 本体側で SSH transport 等を使って branch を読み戻し、監査後に取り込む。
-- 詰まっている点: `git push origin lane/chameleon-normalize-atomic` は `fatal: could not read Username for 'https://github.com': terminal prompts disabled` で失敗。PR は未作成、main push なし。
+次:
+- レーン作業は完了。push/取り込み/PR作成は本体側。残る次の種は REPORT.md §10 に記録。
