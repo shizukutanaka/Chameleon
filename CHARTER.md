@@ -3568,3 +3568,29 @@ effects, conversion, and other writers are unchanged.
 `tests/test_normalize_atomic.py` pins both failure cases and the successful
 overwrite case; the failure tests destroyed the pre-existing output on
 pristine main and preserve it after the change.
+
+
+**Q (2026-12-18, workflow task element shape):** May an entry in a workflow's
+`tasks` array be a scalar/null/list, or may a task object omit or mistype the
+fields the builder and executor rely on, so that malformed user configuration
+surfaces as a raw `AttributeError`/`KeyError`/`TypeError`?
+
+**A:** No. `WorkflowBuilder.from_dict` now validates each task entry at the
+same input boundary already shared by direct dictionaries, JSON and YAML, and
+raises `ValueError` identifying `tasks[index]`, the offending field, and the
+observed type. The required shape is grounded in the construction and execution
+contract rather than invented schema strictness: an entry must be a mapping;
+`id` and `function` are required because construction dereferences them;
+`name` remains optional because the builder deliberately defaults it to `id`;
+`inputs` must be a string-keyed mapping because execution invokes
+`function(**inputs)`; `dependencies`/`tags` must be arrays of strings and the
+scalar fields follow the `BatchTask` annotations. The function object is
+validated according to its declared `type` (`builtin`, `lambda`, or `script`)
+so missing `name`/`expression`/`path` no longer escapes as `KeyError`.
+Deliberate coercions inside script configuration (`float(timeout)`,
+`bool(shell)`, and stringifying a path-like object) remain unchanged; the
+checks reject shapes that cannot form a correct task, not alternate
+representations that the existing reader handles correctly.
+`tests/test_workflow_task_shape.py` failed
+against pristine main — including the raw `AttributeError`/`KeyError`/`TypeError`
+cases — and passes after the boundary checks.

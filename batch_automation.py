@@ -1001,9 +1001,11 @@ class WorkflowBuilder:
 
         tasks = []
 
-        for task_config in config.get("tasks", []):
+        for index, task_config in enumerate(config.get("tasks", [])):
+            self._validate_task_config(task_config, index)
+
             # Create task function from configuration
-            func = self._create_function(task_config.get("function"))
+            func = self._create_function(task_config["function"])
 
             task = BatchTask(
                 id=task_config["id"],
@@ -1030,6 +1032,121 @@ class WorkflowBuilder:
         )
 
         return workflow
+
+    @staticmethod
+    def _task_shape_error(index: int, message: str) -> None:
+        raise ValueError(f"Workflow tasks[{index}] {message}")
+
+    @classmethod
+    def _validate_task_config(cls, task_config: Any, index: int) -> None:
+        """Validate the shape of one user-supplied task definition."""
+        if not isinstance(task_config, Mapping):
+            cls._task_shape_error(
+                index, f"must be an object, got {type(task_config).__name__}"
+            )
+
+        def reject(message: str) -> None:
+            cls._task_shape_error(index, message)
+
+        def require_string(field: str) -> None:
+            value = task_config[field]
+            if not isinstance(value, str):
+                reject(f"field '{field}' must be a string, got {type(value).__name__}")
+
+        for required in ("id", "function"):
+            if required not in task_config:
+                reject(f"is missing required key '{required}'")
+
+        require_string("id")
+        if "name" in task_config:
+            require_string("name")
+
+        inputs = task_config.get("inputs", {})
+        if not isinstance(inputs, Mapping):
+            reject(f"field 'inputs' must be an object, got {type(inputs).__name__}")
+        for key in inputs:
+            if not isinstance(key, str):
+                reject(
+                    f"field 'inputs' must have string keys, "
+                    f"got {type(key).__name__}"
+                )
+
+        for list_field in ("dependencies", "tags"):
+            value = task_config.get(list_field, [])
+            if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
+                reject(
+                    f"field '{list_field}' must be an array, "
+                    f"got {type(value).__name__}"
+                )
+            for item in value:
+                if not isinstance(item, str):
+                    reject(
+                        f"field '{list_field}' entries must be strings, "
+                        f"got {type(item).__name__}"
+                    )
+
+        for int_field in ("retry_count", "priority"):
+            value = task_config.get(int_field, 0 if int_field == "priority" else 3)
+            if not isinstance(value, int) or isinstance(value, bool):
+                reject(
+                    f"field '{int_field}' must be an integer, "
+                    f"got {type(value).__name__}"
+                )
+
+        timeout = task_config.get("timeout")
+        if timeout is not None and (
+            not isinstance(timeout, (int, float)) or isinstance(timeout, bool)
+        ):
+            reject(
+                f"field 'timeout' must be a number or null, "
+                f"got {type(timeout).__name__}"
+            )
+
+        func_config = task_config["function"]
+        if not isinstance(func_config, Mapping):
+            reject(
+                f"field 'function' must be an object, "
+                f"got {type(func_config).__name__}"
+            )
+
+        func_type = func_config.get("type", "builtin")
+        if not isinstance(func_type, str):
+            reject(
+                f"function field 'type' must be a string, "
+                f"got {type(func_type).__name__}"
+            )
+        if func_type not in {"builtin", "lambda", "script"}:
+            reject(f"function field 'type' is unknown: {func_type!r}")
+
+        def require_function_string(field: str) -> None:
+            if field not in func_config:
+                reject(f"function is missing required key '{field}'")
+            value = func_config[field]
+            if not isinstance(value, str):
+                reject(
+                    f"function field '{field}' must be a string, "
+                    f"got {type(value).__name__}"
+                )
+
+        if func_type == "builtin":
+            module = func_config.get("module", "builtins")
+            if not isinstance(module, str):
+                reject(
+                    f"function field 'module' must be a string, "
+                    f"got {type(module).__name__}"
+                )
+            require_function_string("name")
+        elif func_type == "lambda":
+            require_function_string("expression")
+        else:
+            if "path" not in func_config:
+                reject("function is missing required key 'path'")
+            path = func_config["path"]
+            if not isinstance(path, (str, os.PathLike)):
+                reject(
+                    f"function field 'path' must be a path string, "
+                    f"got {type(path).__name__}"
+                )
 
     def _create_function(self, func_config: Dict[str, Any]) -> Callable:
         """Create function from configuration"""
