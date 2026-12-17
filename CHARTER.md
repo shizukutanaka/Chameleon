@@ -3646,3 +3646,40 @@ refused before staging rather than being silently replaced.
 `tests/test_trim_atomic.py` pins the direct and batch partial-write cases,
 successful replacement, and symlink refusal; both failure tests destroyed the
 pre-existing output on pristine main and preserve it after the change.
+
+**Q (2026-12-18, effects output atomicity):** May the effects operation write
+directly over its destination, so a mid-write failure can replace a good
+pre-existing output with a partial one?
+
+**A:** No. Effects has one logical production writer: the numpy-only
+`effects` branch of `AudioProcessor._process_single_file` applies the
+requested effects in memory and then calls `save_audio`. The `process
+--effects` CLI, `batch ... effects` CLI, direct single-file use, sequential
+batch use, and parallel batch use all converge on that branch; real-time
+streaming applies effects in memory but has no filesystem output, and the
+effects JSON file is strictly an input. Controlled failure injection made
+`save_audio` write partial bytes and then fail: on pristine main the existing
+4454-byte output became a 15-byte fragment through the direct output-dir,
+explicit-output, sequential-batch, and parallel-batch paths. A separate
+end-to-end CLI probe used `RLIMIT_FSIZE` as a real write failure and left a
+128-byte partial WAV at the destination in both `process --effects` and
+`batch ... effects`. The branch now stages through the existing
+`core.atomic_output_path` sibling-temporary-file helper and publishes with
+`os.replace` only after `save_audio` completes. The helper needed no change:
+effects writes one complete output file in the same directory and must keep
+the `.wav` suffix because the optional soundfile backend infers the container
+from the extension, which is exactly the helper contract already used by
+normalize, mono, and trim. Successful output bytes, output naming, effect
+application, result shape, and error classification are unchanged. Atomic
+publication replaces the destination inode rather than writing in place, so
+prior destination metadata is not preserved; the staged file carries the
+helper's restrictive 0600 mode. That is the already accepted helper contract,
+not an effects-specific metadata policy. A symlinked destination is refused
+before staging rather than silently replaced. This is atomic visibility —
+readers see either the old complete output or the new complete output — not a
+power-loss durability guarantee.
+`tests/test_effects_atomic.py` pins direct and batch partial-write behavior,
+successful replacement, and symlink refusal. The two failure tests destroyed
+the pre-existing output on pristine main in dependency configurations where
+effects can run and preserve it after the change; the bare stdlib
+configuration collects but skips them because effects requires numpy.

@@ -1991,7 +1991,8 @@ class AudioProcessor:
                 }
 
             processed = self.apply_effects(audio, sr, effects)
-            self.save_audio(processed, str(output_path), sr)
+            with core.atomic_output_path(output_path) as staged_output_path:
+                self.save_audio(processed, str(staged_output_path), sr)
             return {
                 "file": file_path,
                 "output": str(output_path),
