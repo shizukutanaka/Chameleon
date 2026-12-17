@@ -3568,3 +3568,28 @@ effects, conversion, and other writers are unchanged.
 `tests/test_normalize_atomic.py` pins both failure cases and the successful
 overwrite case; the failure tests destroyed the pre-existing output on
 pristine main and preserve it after the change.
+
+
+**Q (2026-12-18, mono output atomicity):** May mono conversion write directly
+over its destination while processing or copying, so a mid-write failure can
+replace a good pre-existing output with a partial one?
+
+**A:** No. Mono has two output-producing paths, and controlled failure injection
+showed both had the same P-06 shape before this change. In the stereo/mono
+streaming downmix, `_encode_sample_value` was made to fail after the output
+header had been written; the pre-existing output was destroyed and only a
+44-byte header fragment remained. In the already-mono copy-through path, a
+simulated mid-copy failure left injected partial bytes at the destination.
+Both paths now publish through the same `atomic_output_path` sibling-staging
+helper introduced for normalize: write or copy into a same-directory temporary
+file, then `os.replace` the destination only after success. The public entry
+points already converge on `WAVProcessor.convert_to_mono`, so the CLI, batch,
+public function, and async wrapper share the behavior without a second writer.
+Successful output bytes, names, formats, and exit-code meaning are unchanged.
+A symlinked destination is refused before staging. That preserves the
+streaming writer's existing `O_NOFOLLOW` refusal and deliberately brings the
+copy-through path up to the same output-safety contract instead of letting an
+atomic rename silently replace a link or letting the copy path follow it.
+`tests/test_mono_atomic.py` pins both partial-write probes, successful
+replacement on both paths, and symlink refusal; the failure tests destroyed
+the pre-existing output before the change and preserve it after it.
