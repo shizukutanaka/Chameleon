@@ -3476,3 +3476,25 @@ space. The automatic cleanup hook is therefore removed rather than narrowed.
 pins that a disk-full retry still succeeds while unowned matching files
 survive, and the recovery playbook now tells operators to inspect and remove
 only entries they can identify as their own disposable artifacts.
+
+
+**Q (2026-12-17, RSI measurement):** May the dependency-free normalize path
+measure or process only a fixed number of samples in order to bound work?
+
+**A:** No. The limit did not bound memory — both functions already stream in
+fixed-size chunks — but it did make the result input-dependent in a way the
+user could not see. `_calculate_levels_safe` stopped after 1,000,000 channel
+samples (about 11.3 seconds of stereo at 44.1 kHz), so a peak later in the
+file was absent from the peak/RMS report and from normalize's gain
+calculation. A measured probe with a quiet opening and one full-scale peak
+after that point produced gain 95.1975 instead of 0.95 and wrote the opening
+at roughly full scale. `_apply_gain_safe` separately stopped after 10,000,000
+channel samples. A 10,008,000-sample mono probe failed after 18.95 seconds
+with `Too many samples processed` and left a 19,988,524-byte partial output
+for a 20,016,044-byte input; after the cap removal the same input completed in
+30.09 seconds with output size equal to the input. Correctness cannot be
+traded away silently: the file-size boundary is the declared resource bound,
+and within it the operation must mean the whole file. The fixed caps are
+removed.
+`tests/test_long_file_normalization.py` pins the late-peak case; it failed
+on pristine main with the 95.1975 gain and passes after the change.
