@@ -769,7 +769,8 @@ class WAVProcessor:
                 # wrote no output, and still exited 0 -- so a pipeline saw
                 # success and then could not find the file. Copy it through
                 # instead, so the output exists and means what it says.
-                shutil.copyfile(input_path, output_path)
+                with atomic_output_path(output_path) as staged_output_path:
+                    shutil.copyfile(input_path, staged_output_path)
                 duration_ms = self.perf.end("convert_to_mono")
                 return ProcessingResult(
                     True,
@@ -1359,7 +1360,9 @@ class WAVProcessor:
         frames = info.data_size // frame_size
         new_data_size = frames * bytes_per_sample
 
-        with open(input_path, "rb") as src, open_secure(output_path, "wb") as dst:
+        with atomic_output_path(output_path) as staged_output_path, open(
+            input_path, "rb"
+        ) as src, open_secure(staged_output_path, "wb") as dst:
             self._copy_patched_header(src, dst, info, new_data_size, channels=1)
 
             to_consume = frames * frame_size
