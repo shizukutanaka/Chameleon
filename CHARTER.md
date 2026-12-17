@@ -3646,3 +3646,45 @@ refused before staging rather than being silently replaced.
 `tests/test_trim_atomic.py` pins the direct and batch partial-write cases,
 successful replacement, and symlink refusal; both failure tests destroyed the
 pre-existing output on pristine main and preserve it after the change.
+
+**Q (2026-12-18, denoise output atomicity):** May denoise hand its final
+destination directly to the audio writer, so a mid-write failure can replace a
+good pre-existing output with a partial one?
+
+**A:** No. Denoise has one logical production call site: the CLI process and
+batch entry points, including the parallel batch adapter, converge on
+`AudioProcessor._process_single_file(..., "denoise")`; aliases and workflow
+guidance only reach that same CLI. Inside `save_audio` the soundfile backend
+and the stdlib fallback are conditional writer backends, not separate output
+operations. Controlled failure injection reproduced the P-06 defect in both
+reachable dependency configurations: with numpy only (where denoise currently
+writes the unmodified audio because scipy is absent) and with numpy+scipy (the
+real spectral-subtraction path), a save that failed after writing partial
+bytes left those bytes at the destination. Injecting the failure inside the
+stdlib WAV writer left a 61-byte partial file in place of a valid pre-existing
+52-byte output. An end-to-end `RLIMIT_FSIZE` probe likewise produced
+`Errno 27 File too large` while truncating the pre-existing output to 64
+bytes in both `process --denoise` and `batch ... denoise`; with two inputs the
+parallel batch adapter tore both outputs. The stdlib-only configuration cannot
+reach the writer because denoise raises `UnsupportedOperationError` before
+processing, and it left the output untouched.
+The denoise branch now stages `save_audio` through the existing
+`atomic_output_path` sibling-temporary-file helper and publishes with
+`os.replace` only after the writer returns successfully. The helper needed no
+change: this is the same same-directory, same-suffix output shape already used
+by normalize, mono, and trim, so no new atomicity mechanism was introduced.
+Because the staging happens around `save_audio`, both writer backends are
+covered without backend-specific code. Successful output bytes are unchanged
+(measured byte-for-byte identical before and after the change in both
+numpy-only and numpy+scipy configurations). Output naming, denoise DSP, dry-run
+behavior, result shape, and error classification are unchanged. Atomic
+publication replaces the destination inode rather than writing in place and
+the staged file carries the helper's restrictive 0600 mode; that is the
+existing helper contract already accepted for normalize, mono, and trim, not a
+new denoise-specific metadata policy. A symlinked destination is refused
+before staging rather than being followed or silently replaced.
+`tests/test_denoise_atomic.py` pins direct and parallel-batch partial-write
+failures, successful replacement, and symlink refusal. The two failure tests
+destroyed the pre-existing output on pristine main and preserve it after the
+change; on the stdlib-only install the four tests are collected but skipped
+because denoise itself requires numpy.
