@@ -174,4 +174,7 @@ numpy-only は最初、レーン外の既存 blocker `~/workspace/tmp-work/.cham
 
 ## 9. git / push 状態
 
-この REPORT 初版の作成時点では commit/push 前。最終状態は `LANE-CHECKPOINT.md` に記録する。
+- 実装・検証・初版レポート commit: `f572b5a`（`fix(input): reject non-object manifest and workflow roots`）
+- push 実行コマンド: `git push origin lane/chameleon-manifest-shape`
+- push 結果: 失敗（exit 128）。この clone の origin は HTTPS で、non-interactive 環境では認証情報を読めず `fatal: could not read Username for 'https://github.com': terminal prompts disabled` だった。
+- レーン指示どおり、認証失敗を記録してここで停止する。PR は作成していない。main へも push していない。branch 内容の取り込み/transport 対処は本体側へ委ねる。

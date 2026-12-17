@@ -1,6 +1,6 @@
 # LANE-CHECKPOINT
 
-- 状態: 作業中
+- 状態: 完了（実装・検証・commit 済み。push は HTTPS 認証失敗のため未実施で停止）
 - ブランチ: lane/chameleon-manifest-shape
 - 開始: 2026-12-18
 - 基点: origin/main 5bb4181
@@ -11,9 +11,10 @@
 - [x] 回帰テスト先行追加（修正前 12 failed / 2 passed、追加 positive 2件のみ通過）
 - [x] 実装（workflow/manifest top-level を理由つき ValueError へ）
 - [x] 最終検証（対象テスト、3構成全走、compileall、validation_test、diff check）
-- [ ] commit / push
+- [x] commit（実装 commit f572b5a）
+- [x] push 試行と結果記録（exit 128: HTTPS 認証不可、指示どおり停止）
 
 ## 再開メモ
-- 変更ファイル: `batch_automation.py`, `advanced_validation.py`, `tests/test_batch_automation.py`, `tests/test_advanced_validation_integration.py`, `CHARTER.md`, `REPORT.md`, `LANE-CHECKPOINT.md`。
+- `git push origin lane/chameleon-manifest-shape` は `fatal: could not read Username for 'https://github.com': terminal prompts disabled` で失敗。PR は未作成、main push なし。
 - 全走の失敗は3構成とも既知 chmod/root 3件のみ。numpy-only 初回の uvicorn 失敗は blocker 過剰遮断の harness 要因で、狭窄 blocker 再実行で消えた。
-- 次は commit して `lane/chameleon-manifest-shape` のみ push する。PR は作らない。
+- 詳細は REPORT.md。取り込み側で SSH transport 等を使って branch を読み戻す必要がある。
