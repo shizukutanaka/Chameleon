@@ -3516,3 +3516,26 @@ are unaffected; no new dependency or pre-parser is introduced.
 `tests/test_cli_polish.py::test_deeply_nested_effects_json_is_input_error_not_traceback`
 failed against the pristine implementation with exit 1 and a raw traceback,
 and passes after the conversion.
+
+
+**Q (2026-12-18, manifest/workflow input shape):** May a syntactically valid
+JSON/YAML document whose top level is not an object reach dict-only attribute
+access and fail as a raw `AttributeError`?
+
+**A:** No. These documents are user-supplied configuration/state even when the
+consuming module is orphaned or opt-in, so the input boundary must reject the
+wrong shape with the reason and the observed type. `WorkflowBuilder.from_dict`
+now accepts only `collections.abc.Mapping` at the top level and raises
+`ValueError` otherwise; the JSON and YAML file loaders already converge on
+`from_dict`, so both file formats share the same check.
+`IntegrityVerifier.verify_manifest` likewise rejects a non-object JSON top
+level before reading `.items()`. These library entry points are not wired
+into the CLI dispatcher, so there is no local exit-code mapping to reuse;
+`ValueError` is the existing malformed-input class that a caller can map
+to INPUT(3), rather than an internal `AttributeError`/`TypeError` escaping
+as a traceback. Valid object documents keep the previous construction and
+verification behavior.
+`tests/test_batch_automation.py`'s non-object workflow cases and
+`tests/test_advanced_validation_integration.py`'s non-object manifest cases
+failed on pristine main with raw `AttributeError` and pass after the boundary
+checks.
