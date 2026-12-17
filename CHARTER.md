@@ -3539,3 +3539,32 @@ verification behavior.
 `tests/test_advanced_validation_integration.py`'s non-object manifest cases
 failed on pristine main with raw `AttributeError` and pass after the boundary
 checks.
+
+**Q (2026-12-18, normalize output atomicity):** May normalize write directly
+over its destination while processing, so a mid-write failure or kill can
+replace a good pre-existing output with a partial one?
+
+**A:** No. A controlled probe of the dependency-free path made
+`_encode_sample_value` fail after the output header had been written; the
+pre-existing output was already gone and the destination held a 44-byte
+header-only WAV fragment. A parallel probe of the numpy `_process_single_file`
+normalize path made the save fail mid-write and left the injected partial
+bytes at the destination. Normalize now stages through a sibling temporary
+file created with `tempfile.mkstemp` and publishes it with `os.replace` only
+after the writer closes successfully. The temporary file is in the output
+directory, so the rename is same-filesystem; it uses a fixed short prefix so
+long output names do not become unwritable temporary names, keeps the
+destination suffix because soundfile infers the container format from the
+extension, and is unlinked when the write does not complete. A symlinked
+destination is refused before staging so the atomic publication cannot
+silently replace a link that the old `O_NOFOLLOW` writer would have rejected.
+This is atomic visibility of the destination — readers see the old
+complete file or the new complete file — not a power-loss durability
+guarantee; the project already uses the same temp-then-replace model for
+configuration and manifest state.
+Only normalize's two output paths changed: the dependency-free streaming
+writer in `core.py` and the numpy normalize branch in `main.py`. Mono, trim,
+effects, conversion, and other writers are unchanged.
+`tests/test_normalize_atomic.py` pins both failure cases and the successful
+overwrite case; the failure tests destroyed the pre-existing output on
+pristine main and preserve it after the change.
