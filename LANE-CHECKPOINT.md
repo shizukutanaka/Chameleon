@@ -1,14 +1,17 @@
 状態: 完了
 
 済んだこと:
-- pristine `6b6e726` で trim の欠陥 P-06 を再現した。`_extract_audio_range` の2回目の write を失敗させる注入では、代表6入口（core sync/async、main process、batch sync/async、parallel batch）すべてで既存出力 844 bytes が 61 bytes の部分 WAV に化けた。
-- `RLIMIT_FSIZE` による実 write 失敗でも、core CLI / main CLI の両方で既存出力 20 bytes が 64 bytes の部分出力に化けることを確認した。
-- 回帰テスト `tests/test_trim_atomic.py`（4件）を追加し、pristine archive では3構成とも `2 failed, 2 passed`、修正後は3構成とも `4 passed` を確認した。
-- `_extract_audio_range` に既存 helper `atomic_output_path` を適用し、修正後の代表6入口では注入失敗時に既存出力が保持されることを確認した。core/main CLI の `RLIMIT_FSIZE` probe でも保持された。成功出力は pristine と同じ 6442 bytes / SHA-256 だった。
-- compileall、validation_test.py、targeted `-W error::RuntimeWarning`、3構成 pytest 全走を実行した。collected は bare 728 / numpy-only 818 / numpy+scipy 895 で、指示基点からそれぞれ +4。全走の失敗集合は3構成とも既知 chmod/root 環境3件のみで、pristine 既知集合と一致した。
-- `CHARTER.md` §9 に trim atomicity の判断記録を追加し、REPORT.md に経路列挙、probe、前後比較、残件を記録した。
-- 実装コミット `0e21dd239c533144ce2805782fb070392d36dd7d` を作成した。
-- `git push origin lane/chameleon-trim-atomic` は HTTPS 認証不可で exit 128（`could not read Username for 'https://github.com'`）だった。REPORT.md に記録した。
+- pristine `cd080a0` で effects の P-06 を実測再現した。`save_audio` partial-write 注入では direct output_dir / explicit output_path / sequential batch / parallel batch の4経路すべてで既存出力 4454 bytes が 15 bytes に化けた。
+- `RLIMIT_FSIZE=128` による実 write 失敗でも、`process --effects` と `batch ... effects` の両 CLI で既存出力 4454 bytes が 128 bytes の partial WAV に化けた。
+- `tests/test_effects_atomic.py`（4件）を追加し、pristine archive では numpy-only / numpy+scipy で `2 failed, 2 passed`、bare では numpy 必須のため `4 skipped` を確認した。
+- effects writer に既存 helper `core.atomic_output_path` を適用した。修正後 probe では4 API経路と2 CLI経路すべてで既存出力が保持され、成功出力は pristine と同じ 4454 bytes / SHA-256 `30563471edeabe3f897e161d25d81df9c87870384974a7b5c445fdd282e3fc1d` だった。
+- `CHARTER.md` §9 に判断記録を追加した。
+- collected 件数を実測し、pristine 728/818/895 から修正後 732/822/899（すべて +4）であることを確認した。compileall、validation_test.py、RuntimeWarning targeted gate（18 passed）も通った。
+- 修正後 pytest は3構成で完了し、失敗集合は既知 chmod/root 3件のみだった。worktree の `.pytest_cache/v/cache/lastfailed` にも同じ3件だけが残っている。
+- pristine 側の全走失敗集合は、wave 62 handoff commit `d75b952` の tree が `cd080a0` と同一 tree hash `8fd0c258fa81d83828e5d2db46add29e96df00bf` であることを確認したうえで、wave 62 の完了済み全走結果（3構成とも既知 chmod/root 3件のみ）を使って比較した。再開後に clean archive の重複全走を開始したが、同一 tree の完了済み実測が確認できたため未完の partial output は採用しなかった。
+- 実装コミット `4dec471bbbae7bcee14d95908741ead37f878df3` を作成した。
+- REPORT.md に経路列挙、pristine probe、負の確認、修正後 probe、3構成比較、選ばなかった案、不変条件、自己レビュー、残件を記録した。
+- `git push origin lane/chameleon-effects-atomic` は HTTPS 認証不可で exit 128（`could not read Username for 'https://github.com'`）だった。
 
 次:
 - レーン作業は完了。push/取り込み/PR作成は本体側。残る次の種は REPORT.md §11 に記録。
