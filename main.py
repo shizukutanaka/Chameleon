@@ -2094,9 +2094,13 @@ class AudioProcessor:
                 bit_depth=resolved_bit_depth,
             )
 
-            saved_bit_depth = self.save_audio(
-                converted, str(output_path), converted_sr, bit_depth=resolved_bit_depth
-            )
+            with core.atomic_output_path(output_path) as staged_output_path:
+                saved_bit_depth = self.save_audio(
+                    converted,
+                    str(staged_output_path),
+                    converted_sr,
+                    bit_depth=resolved_bit_depth,
+                )
 
             return {
                 "file": file_path,

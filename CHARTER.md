@@ -3727,3 +3727,63 @@ operations. The failure tests destroyed the pre-existing output on pristine
 main and preserve it after the change; restore cases are skipped where scipy
 is absent, and all eight are collected but skipped on the stdlib-only install
 because neither operation is reachable there.
+
+**Q (2026-12-18, convert output atomicity):** May convert hand its final
+destination directly to the audio writer, so a mid-write failure can replace a
+good pre-existing output with a partial one?
+
+**A:** No. Convert has one logical production call site: the CLI process and
+batch entry points, including the parallel batch adapter, converge on
+`AudioProcessor._process_single_file(..., "convert")`. There is no convert
+operation in the dependency-free core batch processors, and the API does not
+expose convert. The conversion variants (same-rate bit-depth output and
+resampled output) differ in the in-memory `convert_audio` step and in output
+naming, not in the writer: both end at `save_audio`. Inside `save_audio` the
+soundfile backend and the stdlib fallback are conditional writer backends,
+not separate output operations. Target format conversion does not create a
+second shape either: the CLI accepts only `wav`, and other target formats are
+rejected before any output write.
+Controlled failure injection reproduced the P-06 defect in both reachable
+numpy configurations. When `save_audio` failed after writing partial bytes, a
+valid pre-existing 52-byte output became a 21-byte partial file for both the
+same-rate and resampled variants. Injecting the failure inside the stdlib WAV
+writer left a 61-byte partial file in both variants. The Python-API-only
+explicit `output_path` shape had the same defect when its suffix was not
+`.wav` (measured as `explicit-output.flac`); when that explicit destination
+was the input file itself — an in-place shape the numpy path supports because
+it decodes before writing — the same failure turned the complete 8,864-byte
+input into a 21-byte partial file. The same behavior was reproduced
+end-to-end without monkeypatching by running `process --convert` and
+`batch ... convert` under `RLIMIT_FSIZE=64`: the command failed with a real
+write error and truncated each pre-existing output to 64 bytes, including
+both outputs in the parallel batch case. A source-level conditional-branch
+probe with a fake soundfile writer confirmed that the soundfile branch was
+also handed the final destination directly before falling back; after the
+fix the fake backend receives a staged sibling whose suffix is preserved
+(`.wav` or the explicit `.flac`). The real soundfile package is not installed
+in this lane environment, so its own partial-write behavior remains
+unmeasured. The stdlib-only configuration cannot reach the writer because
+convert raises `UnsupportedOperationError` before processing, and it left
+the output untouched.
+The convert branch now stages `save_audio` through the existing
+`atomic_output_path` sibling-temporary-file helper and publishes with
+`os.replace` only after the writer returns successfully. The helper needed no
+change: this is the same same-directory, same-suffix output shape already used
+by normalize, mono, trim, and denoise, so no new atomicity mechanism was
+introduced. Because the staging happens around `save_audio`, both writer
+backends are covered without backend-specific code. Successful output bytes
+are unchanged (measured byte-for-byte identical before and after the change
+for same-rate, resampled, and requested-24-bit conversions in both numpy-only
+and numpy+scipy configurations). Output naming, conversion DSP, dry-run
+behavior, result shape, and error classification are unchanged. Atomic
+publication replaces the destination inode rather than writing in place and
+the staged file carries the helper's restrictive 0600 mode; that is the
+existing helper contract already accepted for normalize, mono, trim, and
+denoise, not a new convert-specific metadata policy. A symlinked destination
+is refused before staging rather than being followed or silently replaced.
+`tests/test_convert_atomic.py` pins direct, parallel-batch, and in-place
+partial-write failures, successful replacement, and symlink refusal. The
+three failure tests destroyed the pre-existing output (or the in-place input)
+on pristine main and preserve it after the change; on the stdlib-only install
+the five tests are collected but skipped because convert itself requires
+numpy.
