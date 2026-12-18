@@ -23,7 +23,7 @@ from enum import Enum
 from datetime import datetime
 from pathlib import Path
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
 import logging
 from logging.handlers import RotatingFileHandler
@@ -999,9 +999,41 @@ class WorkflowBuilder:
                 f"got {type(config).__name__}"
             )
 
+        tasks_config = config.get("tasks", [])
+        if isinstance(
+            tasks_config,
+            (str, bytes, bytearray, memoryview, Mapping, set, frozenset),
+        ) or not isinstance(tasks_config, Iterable):
+            raise ValueError(
+                "Workflow field 'tasks' must be an array of task objects, "
+                f"got {type(tasks_config).__name__}"
+            )
+
+        conditions = config.get("conditions", {})
+        if not isinstance(conditions, Mapping):
+            raise ValueError(
+                "Workflow field 'conditions' must be an object, "
+                f"got {type(conditions).__name__}"
+            )
+
+        for task_id, condition in conditions.items():
+            if not isinstance(condition, Mapping):
+                raise ValueError(
+                    "Workflow field 'conditions' entry for task "
+                    f"{task_id!r} must be an object, "
+                    f"got {type(condition).__name__}"
+                )
+
+        metadata = config.get("metadata", {})
+        if not isinstance(metadata, Mapping):
+            raise ValueError(
+                "Workflow field 'metadata' must be an object, "
+                f"got {type(metadata).__name__}"
+            )
+
         tasks = []
 
-        for index, task_config in enumerate(config.get("tasks", [])):
+        for index, task_config in enumerate(tasks_config):
             self._validate_task_config(task_config, index)
 
             # Create task function from configuration
@@ -1027,8 +1059,8 @@ class WorkflowBuilder:
             type=WorkflowType(config.get("type", "sequential")),
             schedule=config.get("schedule"),
             max_parallel=config.get("max_parallel", 4),
-            conditions=config.get("conditions", {}),
-            metadata=config.get("metadata", {}),
+            conditions=conditions,
+            metadata=metadata,
         )
 
         return workflow

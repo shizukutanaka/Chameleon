@@ -3646,3 +3646,45 @@ refused before staging rather than being silently replaced.
 `tests/test_trim_atomic.py` pins the direct and batch partial-write cases,
 successful replacement, and symlink refusal; both failure tests destroyed the
 pre-existing output on pristine main and preserve it after the change.
+
+**Q (2026-12-18, workflow collection shape):** May a workflow definition's
+collection-valued fields themselves be null, scalars, strings, objects, or
+unordered/binary containers, so that malformed user configuration either
+crashes inside iteration/attribute access or is mistaken for an empty
+collection?
+
+**A:** No. Probing the input boundary showed repeated failure modes
+before this change. A null or scalar `tasks` value reached `enumerate` and
+escaped as a raw `TypeError`; an empty string/dict/bytes-like object was
+accepted as a workflow with zero tasks; and a non-empty string/dict/bytes-like
+object was misreported as a malformed first task element even though the
+collection itself was wrong. The object-valued `conditions` and `metadata`
+fields were accepted at load time for every type, then conditional/loop
+execution dereferenced them with `.get` and produced raw `AttributeError`.
+A truthy non-object entry inside `conditions` reached the same `.get` access
+in `_evaluate_condition`.
+`WorkflowBuilder.from_dict` therefore validates collection shape before the
+per-task element checks added in the previous wave. `tasks` must be an
+iterable array representation of task objects; text, binary containers,
+mappings, and unordered set containers are rejected with a `ValueError` naming
+the field and observed type. Direct Python tuples and iterators remain accepted
+because the existing reader handles them correctly and the builder immediately
+materializes them into the workflow's task list; JSON/YAML arrays were and
+remain lists. Missing `tasks` still defaults to an empty list, and valid task
+objects then receive the same element-level validation as before.
+`conditions` and `metadata` must be objects because their executors require
+mapping access. `conditions` is a map of condition definitions, so omission
+rather than null represents an absent condition, and each present entry must
+be an object because `_evaluate_condition` is typed and implemented as a
+mapping consumer. Missing fields still default to empty objects. Unknown
+condition keys themselves, the executor's truthiness semantics for
+object-valued conditions, references to task ids, metadata contents, and
+scalar top-level workflow fields remain outside this shape check.
+`batch_automation` remains an orphan library module rather than a command
+wired into the CLI dispatcher, so there is no live workflow CLI exit-code path
+to probe. The boundary error class is nevertheless the project's existing
+malformed-input `ValueError`, which the central `_error_kind` convention
+classifies as input rather than internal failure. Valid list-based workflows
+and the module's example DAG execution are unchanged.
+`tests/test_workflow_collection_shape.py` failed against pristine main in all
+three dependency configurations and passes after the boundary checks.
