@@ -104,6 +104,8 @@ python -m pytest -q -p no:cacheprovider
 
 「一致」は現行 main で同じ値を実測したもの、「修正」は文書を実測値へ変えたもの、「歴史」は日付と条件が固定された過去の記録なので現行値へ直さないもの、「定義不明」は現行実測方法を一意に決められないもの、「範囲外」は数値だけ直すと文章の前提ごと誤るため本レーンの正の範囲では直せないもの。
 
+列挙の境界: 日付、節番号、P1-P4 の priority label、`file:line` citation、BS.1770-4 / Tech 3341 / Tech 3342 のような規格識別子は、それ自体が測定値ではない限り数値的主張に数えていない。反対に、件数・行数・比率・dB/LU/秒・倍数・bit depth・exit code・test count は数値的主張として扱った。1回の修復実験に属する before/after 値は、実験ごとに1行へまとめた。
+
 | 箇所 / 文書の主張 | 実測・確認 | 判定 | 実測コマンド / 方法 |
 | --- | --- | --- | --- |
 | header: Version 1.1.0 | `chameleon 1.1.0` | 一致、注記追加 | `bare/bin/python main.py --version` |
@@ -115,9 +117,13 @@ python -m pytest -q -p no:cacheprovider
 | §1 zero-dependency core: generative MIDI は2つ、extract/analyze は exit 1 | compose/generate は rc0 + MIDI 出力、extract/analyze は rc1 | 一致、注記追加 | bare venv で `main.py midi compose/generate/extract/analyze` を実行 |
 | §1 true-peak scipy cross-check `<0.05 dB` | 3つの spot check で 0.005527/0.005527/0.007577 dB。ただし元の cross-check corpus は文書にない | 値は sanity-check 一致、厳密には定義不明 | `dsp_spotchecks.py`（§5） |
 | §1 verification gate: 324/365/454 tests | 現行 collection 800/890/967 | **修正** | §2.2 |
+| §1 verification gate: up from 22 tests / 十二 test modules が unguarded だった | 22 は hardening 起点、12 は 2026-08-25 修正前の記録。現行値の主張ではない | 歴史 | 文脈確認 |
+| §1 `"445 tests pass"` | mutation testing の説明に使う引用句で、現在の test total を主張していない | 数値主張ではないと分類 | 文脈確認 |
+| §1b/§3 loudness: M/S/I/LRA の full set | 10秒 sine に対して Integrated、Max Momentary、Max Short-term、Loudness Range が出力された | 一致 | bare venv `main.py analyze --loudness`（出力は scratch `loudness-fullset.out`） |
 | §1 mutation audit: six fixes、0.1%、all six、three assertion-free tests | 2026-08-25 の監査記録。production code を mutate する再検証はこのレーンの触範囲外 | 歴史/未再検証 | 実測せず |
 | §1 DSP ground truth: 14.5 dB、0.043 LU | 0.043 は pyloudnorm が full venv にない。14.5 は対応する入力定義が文書だけでは一意でない | 定義不明/環境不足で据え置き | pyloudnorm import 確認 |
 | §1b reachability: 10,432/1,572/2,296・73.0/11.0/16.1% | 11,480/1,577/2,321・74.7/10.3/15.1%、total 15,378 | **修正** | §4 の AST closure script |
+| §1b prose: orphan が roughly one line in four から one line in six | 22.2% は約1/4.5、15.1% は約1/6.6。後者は one in six より one in seven が近い | **修正** | `2321 / 15378` と `3121 / (9367+1600+3121)` の除算 |
 | §1b old baseline: 9,367/1,600/3,121・66.5/11.4/22.2% | 2026-08-08 の固定記録 | 歴史 | 再測対象外 |
 | §1b: ~800 lines deleted、530 lines moved | 2026-08-25 の deletions/wiring に関する固定記録 | 歴史 | 再測対象外 |
 | §1b/§2: spectral subtraction は3 implementations | `main.py:remove_noise`、`audio_restoration.py:AdaptiveDenoiser`、`spectral_editor.py:noise_reduce_selection` が存在 | 一致 | `grep -n 'def remove_noise\|class AdaptiveDenoiser\|def noise_reduce_selection' main.py audio_restoration.py spectral_editor.py` |
@@ -127,17 +133,21 @@ python -m pytest -q -p no:cacheprovider
 | §2 second-difference/MAD: 1,764 | その detector は現行 tree にない audit experiment。入力定義も文書だけでは不十分 | 歴史/定義不明で据え置き | tree 内確認 |
 | §2 declipper: 0/24/60 regions、40Hz+2 harmonics は0 | 0/24/60/0（40Hz pureも0、40Hz+2 harmonicsも0） | 一致、注記追加 | §5 |
 | §2 coverage: `personal_config` 23 tests | 39 collected | **修正** | `bare/bin/python -m pytest --collect-only -q -p no:cacheprovider tests/test_personal_config.py` |
+| §2/§3 personal_config: three defects、two more、one unmocked e2e、initial 18 tests | 2026-08-25/2026-09-14 の audit 記録。現行 total は別行どおり 39 | 歴史（現行 total だけ修正） | 文脈確認 + collection |
 | §2 CI: `actions/upload-artifact@v3`、nonexistent paths | 現行 `.github/workflows/ci-cd.yml` に `upload-artifact` も `deployment_manager.py`/`tests/smoke`/`tests/health` 参照もない。v3 を別値へ直す問題ではなく bullet 全体が obsolete | **範囲外で据え置き**（非数値の書換が必要） | `grep -n ... .github/workflows/ci-cd.yml` |
 | §2 loudness surround +1.5 dB | `_SURROUND_WEIGHT = 10 ** (1.5 / 10.0)` | 一致 | `grep -n '1.5' bs1770_loudness.py` |
 | §2 true-peak `~0.4 s per 65k` | 65,536 samples で median 0.627 CPU s / 0.994 wall s。現行 cap は 720,000 samples/channel | **修正** | §6 |
 | orphan assets: 3 modules | `batch_automation`、`spectral_editor`、`personal_config` の3つ | 一致 | §4 AST closure、`tests/test_no_orphan_modules.py` は 8 passed |
+| orphan assets: openapi_spec.yaml は line 28 で unparseable、PR #23、2026-09-07 deletion | 現行 tree に `openapi_spec.yaml` はない。line/PR番号は削除済みファイルの過去記録 | 歴史 | `test ! -e openapi_spec.yaml` |
+| honesty residue: three overclaims | 現行文書にも3個の記録 bullet がある。2026-07-18 resolved の件数 | 歴史/文書内一致 | §2 の bullet 数 |
 | dead code `core.py` ~470 lines | 対象7 definition の AST span で 461 non-blank / 545 physical lines | 近似値として一致、注記追加 | §7 |
 | MemoryManager 64 MB cache | `self.max_cache_size = 64 * 1024 * 1024` | 一致 | `grep -n 'max_cache_size' core.py` |
 | stray root MIDI: 6 files、参照なし | 6 files、指定外参照 0 | 一致、注記追加 | `python -c 'import glob; print(len(glob.glob("*.mid")))'` + `grep -R` |
 | backlog: LRA cross-check 0.000 LU | abs diff 5.329e-15（小数3桁では 0.000） | 一致 | §5 |
-| backlog: compression 3rd harmonic now ~−100 dB | −98.613 dB | 近似値として一致 | §5 |
+| backlog: compression waveshaper −13 dB 3rd harmonic → now ~−100 dB | −98.613 dB | 近似値として一致 | §5 |
 | backlog: shaped dither LF 11x / HF:LF 26x | spot check では 12.119x / 27.180x。ただし dither は random で、元の seed が書かれていない | 定義不明として据え置き（値は同程度） | §5 |
-| backlog: alias/quantisation/EQ/tempo/key/denoise/compressor の修復前後値 | 2026-08-08 に固定された before/after 記録。before は現行 tree に存在しない | 歴史 | 再測対象外 |
+| backlog: shaped dither は first-order error feedback / 16-bit grid | `mastering_chain.py` に first-order error feedback の記述、`lsb = 1.0 / 32768.0`、dither scaling `/ 65536` がある | 一致 | `grep -n 'first-order\|lsb =\|65536' mastering_chain.py` |
+| backlog: alias −5.69→−62.70/scipy −62.63、quantisation −0.4999→−0.0002、EQ 0.00/−26.7→+6.00/+0.27、tempo 120→30 and 40-240 folding、key 11/12 wrong→24 correct、denoise −19.4→−0.1、compressor knee drop 2 dB | 2026-08-08 に固定された before/after 記録。before は現行 tree に存在しない | 歴史 | 再測対象外 |
 | backlog: orphaned assets deleted(2)/wired(1)/allow-listed(3) | allow-list 3 は現行一致。deleted/wired は過去の disposition 件数 | 一部一致・一部歴史 | `tests/test_no_orphan_modules.py` |
 | backlog: spectral subtraction shared part 4 lines / dedupe ~4 lines | 「shared part」の境界が文書だけでは一意でない | 定義不明として据え置き | なし |
 | §4: header says 324/365/454 | 現行 800/890/967 | **修正** | §2.2 |
@@ -312,7 +322,7 @@ ls -1 *.mid | wc -l   # 6
 - Version 1.1.0 の再測方法を注記。
 - dependency-free MIDI operations の再測結果（compose/generate rc0、extract/analyze rc1）を注記。
 - §1 verification gate の 324/365/454 を collection 800/890/967 へ更新。
-- §1b reachability table を 2026-12-18 値 11,480/1,577/2,321・74.7/10.3/15.1% へ更新し、行数定義と方法を注記。
+- §1b reachability table を 2026-12-18 値 11,480/1,577/2,321・74.7/10.3/15.1% へ更新し、行数定義と方法を注記。あわせて派生比較を "one in six" から "about one line in seven (22.2% to 15.1%)" へ更新。
 - click/declipper の再現した数値に seed/入力条件と日付を注記。MAD detector 1,764 は歴史と明記。
 - `personal_config` tests 23 → 39。
 - true-peak cost を 0.63 CPU s / 65,536 samples（wall 0.99 s 併記）へ更新し、prefix cap 720,000 samples/channel を追加。
@@ -371,5 +381,5 @@ ls -1 *.mid | wc -l   # 6
 
 ## 15. コミットと push
 
-- `PRODUCT_ANALYSIS.md` の数値是正は commit `1cd02b0`（`docs: refresh PRODUCT_ANALYSIS numeric measurements`）として積んだ。対象ファイルは `PRODUCT_ANALYSIS.md` だけ。
+- `PRODUCT_ANALYSIS.md` の数値是正は commit `1cd02b0`（`docs: refresh PRODUCT_ANALYSIS numeric measurements`）と commit `e668ad0`（`docs: correct derived orphan-code ratio`）として積んだ。対象ファイルは `PRODUCT_ANALYSIS.md` だけ。
 - その直後に `git push origin lane/chameleon-analysis-counts` を実行したが、remote は HTTPS (`https://github.com/shizukutanaka/Chameleon.git`) で、認証情報がなく `fatal: could not read Username for 'https://github.com': terminal prompts disabled`、exit code 128 で失敗した。lane 指示どおり PR は作らず、認証失敗を記録して終える。後続の report/checkpoint commit も同じ認証条件では push できない。
