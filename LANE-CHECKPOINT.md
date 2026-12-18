@@ -1,15 +1,17 @@
 状態: 完了
 
 済んだこと:
-- pristine archive `/tmp/ch-tasksnull-pristine.ndqHSs` で collection shape を実測した。`tasks: null/int/float/bool` は build 時に素の `TypeError`、empty string/bytes/dict/bytearray/memoryview/set/frozenset は 0 件 workflow として受理、非 empty string/bytes/dict は要素位置へ化けた `ValueError` だった。中断後に `/tmp/ch-tasksnull-pristine.L2JS5H` へ再展開して同じ probe を再確認した。
-- `conditions`/`metadata` は build では全型受理され、conditional/loop 実行時に非 object が素の `AttributeError` になることを実測した。truthy な非 object condition 要素も素の `AttributeError` だった。
-- `batch_automation` が CLI/REST に wire されていないことを `main.py --help` と import 検索で確認した。live CLI INPUT(3) 経路はないが、修正後 `ValueError` が `main._error_kind` で `input` と分類されることは確認した。
-- `WorkflowBuilder.from_dict` に collection-level validation を入れた。`tasks` の text/binary/mapping/set 系と非 iterable、`conditions`/`metadata` の非 object、非 object condition entryを、field/typeつき `ValueError` で拒否する。
-- 回帰テスト `tests/test_workflow_collection_shape.py`（51件）を追加し、pristine archive では3構成とも `41 failed, 10 passed`、修正後 targeted では bare `128 passed`（既存 workflow/batch tests 込み）、`-W error::RuntimeWarning` でも `128 passed` を確認した。
-- compileall、validation_test.py、module demo の pristine/修正後一致、direct/JSON/YAML/`BatchAutomation.create_workflow` probe を確認した。
-- 修正後3構成全走を完了した。collected は bare 779 / numpy-only 869 / numpy+scipy 946（pristine からそれぞれ +51）。全走は bare `3 failed, 754 passed, 38 skipped`、numpy-only `3 failed, 837 passed, 38 skipped`、numpy+scipy `3 failed, 932 passed, 14 skipped` で、失敗集合は3構成とも既知 chmod/root 3件のみ、pristine と一致した。
-- 実装コミット `e0f28f77e48ac29ad1f64d2c8a03a684ac6f9fc7` を作成した。REPORT.md を確定した。
-- `git push origin lane/chameleon-tasks-collection-null` は HTTPS 認証不可で exit 128（`fatal: could not read Username for 'https://github.com': terminal prompts disabled`）だった。
+- pristine `cd080a0` で effects の P-06 を実測再現した。`save_audio` partial-write 注入では direct output_dir / explicit output_path / sequential batch / parallel batch の4経路すべてで既存出力 4454 bytes が 15 bytes に化けた。
+- `RLIMIT_FSIZE=128` による実 write 失敗でも、`process --effects` と `batch ... effects` の両 CLI で既存出力 4454 bytes が 128 bytes の partial WAV に化けた。
+- `tests/test_effects_atomic.py`（4件）を追加し、pristine archive では numpy-only / numpy+scipy で `2 failed, 2 passed`、bare では numpy 必須のため `4 skipped` を確認した。
+- effects writer に既存 helper `core.atomic_output_path` を適用した。修正後 probe では4 API経路と2 CLI経路すべてで既存出力が保持され、成功出力は pristine と同じ 4454 bytes / SHA-256 `30563471edeabe3f897e161d25d81df9c87870384974a7b5c445fdd282e3fc1d` だった。
+- `CHARTER.md` §9 に判断記録を追加した。
+- collected 件数を実測し、pristine 728/818/895 から修正後 732/822/899（すべて +4）であることを確認した。compileall、validation_test.py、RuntimeWarning targeted gate（18 passed）も通った。
+- 修正後 pytest は3構成で完了し、失敗集合は既知 chmod/root 3件のみだった。worktree の `.pytest_cache/v/cache/lastfailed` にも同じ3件だけが残っている。
+- pristine 側の全走失敗集合は、wave 62 handoff commit `d75b952` の tree が `cd080a0` と同一 tree hash `8fd0c258fa81d83828e5d2db46add29e96df00bf` であることを確認したうえで、wave 62 の完了済み全走結果（3構成とも既知 chmod/root 3件のみ）を使って比較した。再開後に clean archive の重複全走を開始したが、同一 tree の完了済み実測が確認できたため未完の partial output は採用しなかった。
+- 実装コミット `4dec471bbbae7bcee14d95908741ead37f878df3` を作成した。
+- REPORT.md に経路列挙、pristine probe、負の確認、修正後 probe、3構成比較、選ばなかった案、不変条件、自己レビュー、残件を記録した。
+- `git push origin lane/chameleon-effects-atomic` は HTTPS 認証不可で exit 128（`could not read Username for 'https://github.com'`）だった。
 
 次:
-- レーン作業は完了。push/取り込み/PR作成は本体側。残る次の種は REPORT.md §13 に記録。
+- レーン作業は完了。push/取り込み/PR作成は本体側。残る次の種は REPORT.md §11 に記録。
