@@ -1965,7 +1965,8 @@ class AudioProcessor:
                 }
 
             processed = self.repair_audio(audio, sr, repairs)
-            self.save_audio(processed, str(output_path), sr)
+            with core.atomic_output_path(output_path) as staged_output_path:
+                self.save_audio(processed, str(staged_output_path), sr)
             return {
                 "file": file_path,
                 "output": str(output_path),
@@ -2025,7 +2026,8 @@ class AudioProcessor:
             config = create_mastering_preset(preset)
             chain = MasteringChain(config, sr)
             processed, info = chain.process(audio)
-            self.save_audio(processed, str(output_path), sr)
+            with core.atomic_output_path(output_path) as staged_output_path:
+                self.save_audio(processed, str(staged_output_path), sr)
             return {
                 "file": file_path,
                 "output": str(output_path),

@@ -3688,3 +3688,42 @@ failures, successful replacement, and symlink refusal. The two failure tests
 destroyed the pre-existing output on pristine main and preserve it after the
 change; on the stdlib-only install the four tests are collected but skipped
 because denoise itself requires numpy.
+
+**Q (2026-12-18, restore/master output atomicity):** May restore or master hand
+its final destination directly to the audio writer, so a mid-write failure can
+replace a good pre-existing output with a partial one?
+
+**A:** No. Restore and master each have one logical production call site in
+`AudioProcessor._process_single_file`; the CLI process entry point, restore's
+batch command, and the parallel batch adapter converge there, while aliases and
+workflow guidance do not carry independent writers. Controlled failure
+injection reproduced the P-06 defect before this change: when `save_audio`
+wrote partial bytes and then failed, both restore (reachable only with
+numpy+scipy) and master (reachable with numpy alone or numpy+scipy) replaced a
+valid pre-existing output with those partial bytes, in both direct and
+parallel-batch use. A real `RLIMIT_FSIZE` write failure reproduced the same
+loss end to end: pristine outputs were truncated to 64 bytes by
+`process --declip`, `process --master`, restore's `batch` command, and
+multi-input process runs. On numpy-only, restore never reached the writer
+because restoration correctly requires scipy; on the stdlib-only install both
+operations are unsupported before output writing.
+Both branches now stage `save_audio` through the existing
+`atomic_output_path` sibling-temporary-file helper and publish with
+`os.replace` only after the writer returns successfully. The helper needed no
+change: restore and master have the same same-directory, same-suffix output
+shape already used by normalize, mono, trim, and denoise, so no new atomicity
+mechanism was introduced. Because staging wraps the whole `save_audio` call,
+the conditional soundfile backend and the stdlib fallback share the behavior
+without backend-specific code. Successful output naming, DSP, dry-run behavior,
+result shape, and error classification are unchanged. Atomic publication
+replaces the destination inode rather than writing in place and the staged
+file carries the helper's restrictive mode; that is the existing helper
+contract already accepted by the earlier atomic output lanes, not a new
+restore/master-specific metadata policy. A symlinked destination is refused
+before staging rather than followed or silently replaced.
+`tests/test_restore_master_atomic.py` pins direct and parallel-batch
+partial-write failures, successful replacement, and symlink refusal for both
+operations. The failure tests destroyed the pre-existing output on pristine
+main and preserve it after the change; restore cases are skipped where scipy
+is absent, and all eight are collected but skipped on the stdlib-only install
+because neither operation is reachable there.
