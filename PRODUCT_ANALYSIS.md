@@ -153,8 +153,9 @@ closure used in `tests/test_no_orphan_modules.py` (`main` closure for the CLI
 column, `api_server` alone for the API-only column). Total measured lines:
 15,378. The exact script and output are recorded in `REPORT.md`.
 
-Orphaned code fell from roughly one line in four to one in six. Two causes,
-and they pull in opposite directions: ~800 lines were **deleted**
+Orphaned code fell from roughly one line in four to about one line in seven
+(22.2% to 15.1%). Two causes, and they pull in opposite directions:
+~800 lines were **deleted**
 (`performance_optimizer.py`, `core.py`'s `RealtimeAudioProcessor`,
 `api_server.py`'s phantom imports) and `audio_restoration.py` was **wired in**
 rather than removed, moving 530 lines from orphaned to reachable. Deleting is
