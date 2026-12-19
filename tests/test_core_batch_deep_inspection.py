@@ -10,6 +10,7 @@ still passes (the scan warns, never rejects — the false-positive guard).
 
 import asyncio
 import json
+import os
 import wave
 from pathlib import Path
 
@@ -148,3 +149,49 @@ def test_previous_reference_compacts_the_payload():
     assert ref == {"timestamp": "t1", "processed": 3, "successful": 2, "failed": 1}
     assert core.StateRecoveryManager._previous_reference(None) is None
     assert core.StateRecoveryManager._previous_reference({"timestamp": "t"}) is None
+
+
+def test_load_last_state_skips_an_undecodable_newest_snapshot(tmp_path):
+    payload = {
+        "timestamp": "older",
+        "summary": {"processed": 1, "successful": 1, "failed": 0},
+    }
+    older = tmp_path / "batch_state_20260101T000000000000Z.json"
+    newest = tmp_path / "batch_state_20260102T000000000000Z.json"
+    older.write_text(json.dumps(payload), encoding="utf-8")
+    newest.write_bytes(b'{"timestamp": "broken", "summary": "\xc3')
+    os.utime(older, (1_000_000_000, 1_000_000_000))
+    os.utime(newest, (1_000_000_100, 1_000_000_100))
+
+    assert core.StateRecoveryManager(tmp_path).load_last_state() == payload
+
+
+def test_load_last_state_skips_a_too_deep_newest_snapshot(tmp_path):
+    payload = {
+        "timestamp": "older",
+        "summary": {"processed": 1, "successful": 1, "failed": 0},
+    }
+    older = tmp_path / "batch_state_20260101T000000000000Z.json"
+    newest = tmp_path / "batch_state_20260102T000000000000Z.json"
+    older.write_text(json.dumps(payload), encoding="utf-8")
+    newest.write_text("[" * 10000 + "0" + "]" * 10000, encoding="utf-8")
+    os.utime(older, (1_000_000_000, 1_000_000_000))
+    os.utime(newest, (1_000_000_100, 1_000_000_100))
+
+    assert core.StateRecoveryManager(tmp_path).load_last_state() == payload
+
+
+def test_corrupt_state_snapshot_does_not_stop_batch_processing(tmp_path):
+    wav_dir = tmp_path / "wavs"
+    state_dir = tmp_path / "state"
+    wav_dir.mkdir()
+    state_dir.mkdir()
+    write_sine_wave(wav_dir / "tone.wav")
+    (state_dir / "batch_state_20260102T000000000000Z.json").write_bytes(b"\xff")
+
+    processor = core.BatchProcessor()
+    processor.state_manager = core.StateRecoveryManager(state_dir=state_dir)
+    results = processor.process_directory(str(wav_dir), "analyze")
+
+    assert len(results) == 2
+    assert results[0].success

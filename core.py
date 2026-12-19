@@ -1770,7 +1770,7 @@ class StateRecoveryManager:
             try:
                 with file_path.open("r", encoding="utf-8") as handle:
                     return json.load(handle)
-            except (OSError, json.JSONDecodeError):
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
                 continue
         return None
 
