@@ -3866,3 +3866,95 @@ successful replacement, and symlink refusal. The two failure tests destroyed
 the pre-existing output on pristine main in dependency configurations where
 effects can run and preserve it after the change; the bare stdlib
 configuration collects but skips them because effects requires numpy.
+
+**Q (2026-12-20, batch state shape and remaining atomic writes):** May one
+syntactically valid but shapeless batch-state snapshot displace an older valid
+snapshot, and may diagnostic, metadata, MIDI, export, or backup outputs be
+published by truncating their final destination first?
+
+**A:** No. The state writer has emitted the same envelope since the feature
+was introduced (`timestamp` string plus object `summary`), so requiring that
+shape at the read boundary does not reject any valid historical output;
+extra keys remain accepted. Probes with a newer array-shaped snapshot and a
+newer object whose `summary` was an array showed the loader returning them
+instead of falling back to the older valid snapshot. The loader now skips
+shapeless snapshots as it already skipped malformed JSON. Controlled write
+failures also showed partial destination files in the remaining writers:
+batch state, WAV metadata sanitization, MIDI generation, `analyze --export`,
+and `backup_workflow`'s copy of an existing backup. Those writes now stage
+through the same sibling-temporary `atomic_output_path` mechanism already
+used by the audio writers; the helper moved to `security_validator` only so
+`core`, `midi_analysis`, `advanced_validation`, and `personal_config` share
+one implementation instead of copying it. Successful output bytes and output
+naming are unchanged, failure leaves the old complete file visible, and the
+staged file is removed when publication does not complete. The backup copy
+keeps `copy2` metadata behavior inside the staged file. Regression tests in
+`tests/test_core_batch_deep_inspection.py`,
+`tests/test_advanced_validation_integration.py`, `tests/test_midi.py`,
+`tests/test_cli_parity.py`, and `tests/test_personal_config.py` failed on
+pristine main with displaced state or partial outputs and pass after the
+change.
+
+**Q (2026-12-20, inspection failure fail-open):** May a manifest or library
+entry whose inspection produced no checksum be treated as a normal empty
+checksum entry?
+
+**A:** No. `inspect_file` reports inspection failure with an empty checksum;
+a directory passed to `create_manifest` therefore produced an entry whose
+empty checksum and zero size later compared equal to the same failed
+inspection, so `verify_manifest` returned integrity success for a target it
+could not inspect at all. `create_manifest` now refuses to write the
+manifest with a `ValueError` naming the failed input, while verification of
+existing/legacy manifests fails closed and reports the inspection error.
+The personal library scan had the same shape: a `.wav`-named directory or a
+stat-able but unreadable file (measured with a symlink to `/proc/self/mem`)
+was recorded as a library file with empty checksum/size zero, and a scan of
+two broken matches reported them as two new files. The scan now ignores
+non-files, does not create or overwrite a record when inspection fails, and
+returns/prints the failure count and reasons; a previously known good record
+is preserved rather than overwritten with empty values. This changes no
+personal-config schema field; it only prevents inspection failure from being
+persisted as if it were measurement data. The regression tests failed on
+pristine main (integrity success, `total_files == 3`) and pass after the
+change.
+
+**Q (2026-12-20, WAV reader parity):** May the numpy WAV reader accept
+malformed geometry or unbounded chunk streams that the stdlib reader rejects?
+
+**A:** No. Both readers consume the same user-supplied WAV files, and the
+stdlib parser already rejected non-positive channel/sample-rate geometry and
+bounded its chunk walk at 256 chunks. Measured probes showed the numpy reader
+accepted zero channels and then analyzed the malformed file as mono; with a
+zero sample rate it reached `ZeroDivisionError` in analysis. It also accepted
+a file with hundreds/thousands of empty chunks that the stdlib reader
+rejected under its resource bound. The numpy reader now applies the same
+positive-geometry check and shares `core.MAX_WAV_CHUNKS`. Valid chunk layouts
+and supported encodings are unchanged. Regression tests in
+`tests/test_wav_chunks.py` failed on pristine main and pass after the change.
+
+**Q (2026-12-20, extension gathering parity):** May directory scans use a
+case-sensitive glob when file validation elsewhere treats supported audio
+extensions case-insensitively?
+
+**A:** No. A directory containing `upper.WAV` and `lower.wave` measured as
+`Found 1 audio files` in the main CLI batch path, while direct file input
+accepted the uppercase file because validation lowercases the suffix. The
+same lowercase-only glob hid uppercase files from both sync and async
+`core.BatchProcessor` gathering and from the personal backup/library scans.
+Those scans now enumerate broadly and apply the existing lower-cased suffix
+test, rather than encoding case sensitivity into the glob. No new extension
+is accepted; `.wav`/`.wave` remain the supported set, and backup remains
+wav-only as before. Regression tests failed on pristine main (`Found 1`,
+missing uppercase backup, missing uppercase library record) and pass after
+the change.
+
+**Q (2026-12-20, manifest parser depth):** May parser-depth failure escape
+manifest verification as a raw `RecursionError`?
+
+**A:** No. A deeply nested manifest is malformed user-supplied state, and the
+project's established boundary treatment is the same as effects JSON: report
+it as `ValueError` with the reason rather than an internal traceback. The
+boundary does not impose a new semantic depth policy; it converts the runtime
+parser's existing failure. Valid object manifests and per-entry verification
+are unchanged. The regression test failed on pristine main with raw
+`RecursionError` and passes after the conversion.

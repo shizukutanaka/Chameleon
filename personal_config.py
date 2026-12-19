@@ -370,42 +370,64 @@ class PersonalLibraryManager:
         inspector = DeepFileInspector()
         new_files = []
         updated_files = []
+        inspection_failures = []
 
-        for ext in self.config.supported_formats:
-            for file_path in self.library_path.rglob(f"*{ext}"):
-                file_key = str(file_path.relative_to(self.library_path))
+        supported_extensions = {ext.lower() for ext in self.config.supported_formats}
+        for file_path in self.library_path.rglob("*"):
+            if file_path.suffix.lower() not in supported_extensions:
+                continue
+            if not file_path.is_file():
+                continue
+            file_key = str(file_path.relative_to(self.library_path))
 
-                # Check if file is new or modified
-                if file_key not in self.library_db["files"]:
-                    # New file
-                    result = inspector.inspect_file(file_path)
+            def inspect_or_record_failure():
+                result = inspector.inspect_file(file_path)
+                if result.checksum_sha256:
+                    return result
+                detail = "; ".join(result.errors) or "no checksum produced"
+                inspection_failures.append(f"{file_key}: {detail}")
+                logger.warning(
+                    "Skipping uninspectable library file %s: %s",
+                    file_path,
+                    detail,
+                )
+                return None
 
-                    self.library_db["files"][file_key] = {
-                        "path": str(file_path),
-                        "checksum": result.checksum_sha256,
-                        "size": result.size_bytes,
-                        "metadata": result.metadata,
-                        "added": str(Path(file_path).stat().st_mtime),
-                        "tags": [],
-                    }
-                    new_files.append(file_key)
-                else:
-                    # Check if modified
-                    current_checksum = self.library_db["files"][file_key].get(
-                        "checksum"
+            # Check if file is new or modified
+            if file_key not in self.library_db["files"]:
+                # New file
+                result = inspect_or_record_failure()
+                if result is None:
+                    continue
+
+                self.library_db["files"][file_key] = {
+                    "path": str(file_path),
+                    "checksum": result.checksum_sha256,
+                    "size": result.size_bytes,
+                    "metadata": result.metadata,
+                    "added": str(Path(file_path).stat().st_mtime),
+                    "tags": [],
+                }
+                new_files.append(file_key)
+            else:
+                # Check if modified
+                current_checksum = self.library_db["files"][file_key].get(
+                    "checksum"
+                )
+                result = inspect_or_record_failure()
+                if result is None:
+                    continue
+
+                if result.checksum_sha256 != current_checksum:
+                    self.library_db["files"][file_key].update(
+                        {
+                            "checksum": result.checksum_sha256,
+                            "size": result.size_bytes,
+                            "metadata": result.metadata,
+                            "modified": str(Path(file_path).stat().st_mtime),
+                        }
                     )
-                    result = inspector.inspect_file(file_path)
-
-                    if result.checksum_sha256 != current_checksum:
-                        self.library_db["files"][file_key].update(
-                            {
-                                "checksum": result.checksum_sha256,
-                                "size": result.size_bytes,
-                                "metadata": result.metadata,
-                                "modified": str(Path(file_path).stat().st_mtime),
-                            }
-                        )
-                        updated_files.append(file_key)
+                    updated_files.append(file_key)
 
         self._save_db()
 
@@ -413,8 +435,10 @@ class PersonalLibraryManager:
             "total_files": len(self.library_db["files"]),
             "new_files": len(new_files),
             "updated_files": len(updated_files),
+            "inspection_failures": len(inspection_failures),
             "new": new_files[:10],  # Show first 10
             "updated": updated_files[:10],
+            "inspection_failed": inspection_failures[:10],
         }
 
     def add_tags(self, file_pattern: str, tags: list) -> None:
@@ -500,18 +524,25 @@ class PersonalWorkflow:
         # 1. Create manifest
         print("  [1/3] Creating integrity manifest...")
         verifier = IntegrityVerifier()
-        files = list(library_path.rglob("*.wav"))
+        files = [
+            candidate
+            for candidate in library_path.rglob("*")
+            if candidate.is_file() and candidate.suffix.lower() == ".wav"
+        ]
         manifest_path = verifier.create_manifest(files, "backup_manifest")
 
         # 2. Copy files
         print("  [2/3] Copying files...")
         import shutil
 
+        from security_validator import atomic_output_path
+
         for file in files:
             rel_path = file.relative_to(library_path)
             dest = backup_path / rel_path
             dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(file, dest)
+            with atomic_output_path(dest) as staged_dest:
+                shutil.copy2(file, staged_dest)
 
         # 3. Verify -- the manifest keys on SOURCE paths, so
         # verify_manifest() would re-check the originals and could never
@@ -592,3 +623,7 @@ if __name__ == "__main__":
         print(f"Total files: {stats['total_files']}")
         print(f"New files: {stats['new_files']}")
         print(f"Updated files: {stats['updated_files']}")
+        if stats["inspection_failures"]:
+            print(f"Inspection failures: {stats['inspection_failures']}")
+            for failure in stats["inspection_failed"]:
+                print(f"  {failure}")

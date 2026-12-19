@@ -195,3 +195,68 @@ def test_corrupt_state_snapshot_does_not_stop_batch_processing(tmp_path):
 
     assert len(results) == 2
     assert results[0].success
+
+
+def test_load_last_state_skips_a_shapeless_newest_snapshot(tmp_path):
+    payload = {
+        "timestamp": "older",
+        "summary": {"processed": 1, "successful": 1, "failed": 0},
+    }
+    older = tmp_path / "batch_state_20260101T000000000000Z.json"
+    newest = tmp_path / "batch_state_20260102T000000000000Z.json"
+    older.write_text(json.dumps(payload), encoding="utf-8")
+    newest.write_text('["not", "a", "state object"]', encoding="utf-8")
+    os.utime(older, (1_000_000_000, 1_000_000_000))
+    os.utime(newest, (1_000_000_100, 1_000_000_100))
+
+    assert core.StateRecoveryManager(tmp_path).load_last_state() == payload
+
+
+def test_load_last_state_skips_a_state_object_without_a_summary(tmp_path):
+    payload = {
+        "timestamp": "older",
+        "summary": {"processed": 1, "successful": 1, "failed": 0},
+    }
+    older = tmp_path / "batch_state_20260101T000000000000Z.json"
+    newest = tmp_path / "batch_state_20260102T000000000000Z.json"
+    older.write_text(json.dumps(payload), encoding="utf-8")
+    newest.write_text('{"timestamp": "newer", "summary": []}', encoding="utf-8")
+    os.utime(older, (1_000_000_000, 1_000_000_000))
+    os.utime(newest, (1_000_000_100, 1_000_000_100))
+
+    assert core.StateRecoveryManager(tmp_path).load_last_state() == payload
+
+
+def test_record_state_failure_leaves_no_partial_snapshot(tmp_path, monkeypatch):
+    def broken_dump(payload, handle, **kwargs):
+        handle.write('{"timestamp"')
+        raise OSError("simulated write failure")
+
+    monkeypatch.setattr(core.json, "dump", broken_dump)
+    manager = core.StateRecoveryManager(state_dir=tmp_path)
+
+    assert manager.record_state({"processed": 1}) is None
+    assert not list(tmp_path.glob("batch_state_*.json"))
+    assert not list(tmp_path.glob(".chameleon-normalize-*"))
+
+
+def test_process_directory_gather_matches_supported_extensions_case_insensitively(
+    tmp_path,
+):
+    write_sine_wave(tmp_path / "upper.WAV")
+    write_sine_wave(tmp_path / "lower.wave")
+
+    results = core.BatchProcessor().process_directory(str(tmp_path), "analyze")
+
+    # Two per-file results plus the trailing batch summary.
+    assert len(results) == 3
+    assert sum(bool(result.success) for result in results[:2]) == 2
+
+
+def test_batch_process_async_gather_matches_extensions_case_insensitively(tmp_path):
+    write_sine_wave(tmp_path / "upper.WAV")
+
+    results = asyncio.run(core.batch_process_async(str(tmp_path), "analyze"))
+
+    assert len(results) == 2
+    assert results[0].success

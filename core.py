@@ -23,14 +23,17 @@ import shutil
 import tempfile
 import logging
 import warnings
-import contextlib
 import gc
 import math
 from pathlib import Path
 import asyncio
 from typing import Union, Optional, Dict, List, Any, Tuple, Callable
 from dataclasses import dataclass
-from security_validator import SecurityValidator, _RESERVED_DEVICE_NAMES
+from security_validator import (
+    SecurityValidator,
+    _RESERVED_DEVICE_NAMES,
+    atomic_output_path,
+)
 
 # Module logger. Previously sourced from a separate "advanced_logging" module
 # that no longer exists; a standard logger keeps behaviour identical for the
@@ -117,6 +120,10 @@ CHUNK_SIZE = _determine_chunk_size()
 OPERATION_TIMEOUT = _determine_timeout()
 SAMPLE_RATES = {8000, 16000, 22050, 44100, 48000, 96000}
 SUPPORTED_FORMATS = {".wav", ".wave"}
+# Bound RIFF chunk-list walks so a small malformed file cannot turn
+# metadata skipping into unbounded per-chunk Python work. Both WAV
+# readers share this policy.
+MAX_WAV_CHUNKS = 256
 
 
 def open_secure(
@@ -156,35 +163,6 @@ def open_secure(
         # stays open unless it is closed here.
         os.close(fd)
         raise
-
-
-@contextlib.contextmanager
-def atomic_output_path(output_path: Union[str, Path]):
-    """Yield a sibling temporary path, replacing *output_path* on success.
-
-    The temporary file lives in the output directory, so the final
-    ``os.replace`` is a same-filesystem rename: readers see either the old
-    complete output or the new complete output, never a partially written
-    file. The temporary file is removed when the write does not complete.
-    """
-    destination = Path(output_path)
-    if destination.is_symlink():
-        raise OSError(f"refusing to replace symlinked output: {destination}")
-    fd, temp_name = tempfile.mkstemp(
-        prefix=".chameleon-normalize-",
-        suffix=destination.suffix or ".tmp",
-        dir=str(destination.parent),
-    )
-    os.close(fd)
-    replaced = False
-    try:
-        yield Path(temp_name)
-        os.replace(temp_name, destination)
-        replaced = True
-    finally:
-        if not replaced:
-            with contextlib.suppress(OSError):
-                os.unlink(temp_name)
 
 
 def _paths_refer_to_same_file(input_path: str, output_path: str) -> bool:
@@ -880,7 +858,7 @@ class WAVProcessor:
     _WAVEFORMATEX_GUID_TAIL = (
         b"\x00\x00\x00\x00\x10\x00" b"\x80\x00\x00\xaa\x00\x38\x9b\x71"
     )
-    _MAX_WAV_CHUNKS = 256
+    _MAX_WAV_CHUNKS = MAX_WAV_CHUNKS
 
     def _read_wav_header(self, file_path: str) -> Optional[AudioInfo]:
         """Canonical WAV parser: walks the chunk list instead of assuming the
@@ -1769,9 +1747,15 @@ class StateRecoveryManager:
         for file_path in candidates:
             try:
                 with file_path.open("r", encoding="utf-8") as handle:
-                    return json.load(handle)
+                    state = json.load(handle)
             except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
                 continue
+            if (
+                isinstance(state, dict)
+                and isinstance(state.get("timestamp"), str)
+                and isinstance(state.get("summary"), dict)
+            ):
+                return state
         return None
 
     def record_state(self, summary: Dict[str, Any]) -> Optional[Path]:
@@ -1785,8 +1769,9 @@ class StateRecoveryManager:
         }
 
         try:
-            with target_path.open("w", encoding="utf-8") as handle:
-                json.dump(payload, handle, ensure_ascii=False, indent=2)
+            with atomic_output_path(target_path) as staged_state_path:
+                with staged_state_path.open("w", encoding="utf-8") as handle:
+                    json.dump(payload, handle, ensure_ascii=False, indent=2)
         except OSError:
             return None
 
@@ -1901,7 +1886,7 @@ class BatchProcessor:
         wav_files: List[Path] = []
         inspector = DeepFileInspector() if HAS_DEEP_INSPECTOR else None
 
-        pattern = "**/*.wav" if recursive else "*.wav"
+        pattern = "**/*" if recursive else "*"
         for candidate in path.glob(pattern):
             if candidate.is_file() and candidate.suffix.lower() in SUPPORTED_FORMATS:
                 try:
@@ -2151,7 +2136,7 @@ class BatchProcessor:
 
         wav_files: List[Path] = []
         inspector = DeepFileInspector() if HAS_DEEP_INSPECTOR else None
-        pattern = "**/*.wav" if kwargs.get("recursive", True) else "*.wav"
+        pattern = "**/*" if kwargs.get("recursive", True) else "*"
         for candidate in path.glob(pattern):
             if candidate.is_file() and candidate.suffix.lower() in SUPPORTED_FORMATS:
                 if inspector is not None:

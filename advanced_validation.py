@@ -15,6 +15,8 @@ from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
 import logging
 
+from security_validator import atomic_output_path
+
 logger = logging.getLogger("chameleon.validation")
 
 
@@ -385,6 +387,12 @@ class IntegrityVerifier:
 
             inspector = DeepFileInspector()
             result = inspector.inspect_file(file_path)
+            if not result.checksum_sha256:
+                detail = "; ".join(result.errors) or "no checksum produced"
+                raise ValueError(
+                    f"Cannot create manifest entry for {file_path}: "
+                    f"inspection failed ({detail})"
+                )
 
             manifest[str(file_path)] = {
                 "checksum": result.checksum_sha256,
@@ -413,8 +421,14 @@ class IntegrityVerifier:
 
         import json
 
-        with open(manifest_path, "r") as f:
-            manifest = json.load(f)
+        try:
+            with open(manifest_path, "r") as f:
+                manifest = json.load(f)
+        except RecursionError as exc:
+            raise ValueError(
+                f"Manifest '{manifest_path}' is too deeply nested to parse "
+                "on this Python runtime"
+            ) from exc
 
         if not isinstance(manifest, dict):
             raise ValueError(
@@ -475,6 +489,11 @@ class IntegrityVerifier:
             # Verify checksum
             inspector = DeepFileInspector()
             result = inspector.inspect_file(file_path)
+            if not result.checksum_sha256:
+                all_valid = False
+                detail = "; ".join(result.errors) or "no checksum produced"
+                issues.append(f"Inspection failed: {file_path} ({detail})")
+                continue
 
             if result.checksum_sha256 != expected["checksum"]:
                 all_valid = False
@@ -509,7 +528,9 @@ class SanitizationEngine:
             # A nonexistent output can never be the input's file.
             pass
 
-        with open(file_path, "rb") as infile, open(output_path, "wb") as outfile:
+        with open(file_path, "rb") as infile, atomic_output_path(
+            output_path
+        ) as staged_output_path, open(staged_output_path, "wb") as outfile:
             # Read and write RIFF header
             riff_header = infile.read(12)
             outfile.write(riff_header[:4])  # RIFF

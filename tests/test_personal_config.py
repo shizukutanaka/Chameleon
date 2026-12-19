@@ -537,7 +537,7 @@ def test_backup_workflow_reports_a_corrupted_copy(tmp_path, monkeypatch, capsys)
 
     def corrupting_copy2(src, dst):
         real_copy2(src, dst)
-        if Path(dst).name == "b.wav":
+        if Path(src).name == "b.wav":
             Path(dst).write_bytes(b"not the real thing")
 
     monkeypatch.setattr(shutil, "copy2", corrupting_copy2)
@@ -556,11 +556,13 @@ def test_backup_workflow_verifies_an_intact_copy(tmp_path, monkeypatch, capsys):
     library = tmp_path / "lib"
     library.mkdir()
     write_sine_wave(library / "a.wav", duration=0.05)
+    write_sine_wave(library / "upper.WAV", duration=0.05)
     dest_dir = tmp_path / "dest"
 
     pc.PersonalWorkflow.backup_workflow(library, dest_dir)
 
     assert (dest_dir / "a.wav").exists()
+    assert (dest_dir / "upper.WAV").exists()
     assert "verified successfully" in capsys.readouterr().out
 
 
@@ -619,3 +621,57 @@ def test_setup_reports_an_unusable_library_path_cleanly(tmp_path):
     assert "Traceback" not in result.stderr
     assert "Setup failed" in result.stderr
     assert not (tmp_path / "home" / ".chameleon" / "personal_config.json").exists()
+
+
+def test_backup_copy_failure_preserves_the_previous_backup(tmp_path, monkeypatch):
+    # copy2 wrote directly over an existing backup: an injected mid-copy
+    # failure replaced the good backup with partial bytes. Staging the copy
+    # keeps the previous complete backup visible until the new one is whole.
+    from tests._helpers import write_sine_wave
+    import shutil
+    import personal_config as pc
+
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    library = tmp_path / "lib"
+    library.mkdir()
+    write_sine_wave(library / "a.wav", duration=0.05)
+    dest_dir = tmp_path / "dest"
+    dest_dir.mkdir()
+    previous = b"previous complete backup"
+    (dest_dir / "a.wav").write_bytes(previous)
+
+    def failing_copy2(src, dst):
+        Path(dst).write_bytes(b"partial copy")
+        raise OSError("simulated copy failure")
+
+    monkeypatch.setattr(shutil, "copy2", failing_copy2)
+    with pytest.raises(OSError, match="simulated copy failure"):
+        pc.PersonalWorkflow.backup_workflow(library, dest_dir)
+
+    assert (dest_dir / "a.wav").read_bytes() == previous
+    assert not list(dest_dir.glob(".chameleon-normalize-*"))
+
+
+@pytest.mark.skipif(
+    not Path("/proc/self/mem").exists(),
+    reason="needs a procfs file that is stat-able but unreadable",
+)
+def test_scan_library_skips_and_reports_an_uninspectable_match(manager):
+    from tests._helpers import write_sine_wave
+
+    write_sine_wave(manager.library_path / "good.wav", duration=0.01)
+    write_sine_wave(manager.library_path / "upper.WAV", duration=0.01)
+    (manager.library_path / "bad.wav").symlink_to("/proc/self/mem")
+    (manager.library_path / "directory.wav").mkdir()
+
+    stats = manager.scan_library()
+
+    assert stats["total_files"] == 2
+    assert stats["new_files"] == 2
+    assert stats["inspection_failures"] == 1
+    assert "bad.wav" in stats["inspection_failed"][0]
+    assert "good.wav" in manager.library_db["files"]
+    assert "upper.WAV" in manager.library_db["files"]
+    assert manager.library_db["files"]["good.wav"]["checksum"]
+    assert "bad.wav" not in manager.library_db["files"]
+    assert "directory.wav" not in manager.library_db["files"]

@@ -778,3 +778,33 @@ def test_direct_api_normalize_rejects_out_of_range_target_peak(tmp_path):
     )
     assert "error" not in results[0], results
     assert 0.49 < _peak(out_file) < 0.51
+
+
+def test_failed_analysis_export_leaves_no_partial_output(tmp_path, monkeypatch):
+    wav = write_sine_wave(tmp_path / "tone.wav")
+    export = tmp_path / "report.json"
+    monkeypatch.setattr(
+        sys, "argv", ["chameleon", "analyze", str(wav), "--export", str(export)]
+    )
+
+    def broken_dump(payload, handle, **kwargs):
+        handle.write('{"partial"')
+        raise OSError("simulated write failure")
+
+    monkeypatch.setattr(main.json, "dump", broken_dump)
+
+    assert asyncio.run(main.main()) == main.ExitCode.INPUT
+    assert not export.exists()
+    assert not list(tmp_path.glob(".chameleon-normalize-*"))
+
+
+def test_batch_gather_matches_supported_extensions_case_insensitively(tmp_path):
+    scan = tmp_path / "scan"
+    scan.mkdir()
+    write_sine_wave(scan / "upper.WAV")
+    write_sine_wave(scan / "lower.wave")
+
+    result = _run("batch", str(scan), "analyze", cwd=str(tmp_path))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Found 2 audio files" in result.stdout

@@ -2,26 +2,23 @@
 
 **Snapshot date:** 2026-08-25 (claims re-verified against the code) ·
 **Version:** 1.1.0 (re-measured 2026-12-18: `python main.py --version`
-prints `chameleon 1.1.0`) · **Numeric re-audit:** 2026-12-18 on Python
-3.12.3. Root collection from `tests/` + `test_core.py` is **800 tests** on a
-bare install (stdlib only), **890** with numpy (scipy/librosa/soundfile
-blocked), and **967** with numpy + scipy. Full runs in this root-owned audit
-VM ended **3 failed / 754 passed / 59 skipped** bare, **3 failed / 854
-passed / 42 skipped** with numpy, and **3 failed / 953 passed / 14 skipped**
-with numpy + scipy (each also reported 11 subtests passed). The three
-failures are identical in all three configurations
-(`tests/test_exit_codes.py::test_output_dir_that_is_unwritable_exits_input`,
-`tests/test_midi.py::test_midi_output_into_unwritable_dir_exits_input`, and
-`tests/test_personal_config.py::test_an_unreadable_config_file_is_a_clear_error`):
-they are chmod-based permission tests that root can still read/write.
-Measured with `python -m pytest --collect-only -q -p no:cacheprovider` and
-`python -m pytest -q -p no:cacheprovider` from the repository root, using the
-lane venvs; the numpy-only run uses a `sitecustomize.py` import blocker for
-scipy/librosa/soundfile. The lane `full` venv has numpy/scipy but not
-librosa/soundfile/fastapi/pyloudnorm, so the full `[audio]`/`[api]`
-configuration was not measured.
+prints `chameleon 1.1.0`) · **Numeric re-audit:** 2026-12-20 on Python
+3.12.3. Root collection from `tests/` + `test_core.py` is **830 tests** on a
+bare install (stdlib only), **920** with numpy (scipy/librosa/soundfile
+blocked), and **997** with numpy + scipy. Full non-root runs ended
+**784 passed / 62 skipped** bare, **887 passed / 42 skipped** with numpy,
+and **986 passed / 14 skipped** with numpy + scipy (each also reported 11
+subtests passed). Measured with `python -m pytest --collect-only -q -p
+no:cacheprovider` and `python -m pytest -q -p no:cacheprovider` from the
+repository root, using the lane venvs; the numpy-only run uses a
+`sitecustomize.py` import blocker for scipy/librosa/soundfile. The full runs
+were executed as uid/gid 65534 against a `/tmp` copy of the repository and
+venvs because this audit VM normally runs as root, where chmod-based
+permission fixtures remain readable/writable. The lane `full` venv has
+numpy/scipy but not librosa/soundfile/fastapi/pyloudnorm, so the full
+`[audio]`/`[api]` configuration was not measured.
 
-Historical record, superseded by the 2026-12-18 numbers above: a re-run on
+Historical record, superseded by the 2026-12-20 numbers above: a re-run on
 2026-11-03 reported **615 passed** bare (35 skipped), **729 passed** with
 numpy (35 skipped), and **836 passed** with numpy + scipy + librosa +
 soundfile + fastapi (5 skipped). A partial re-run on 2026-11-24 reported

@@ -405,3 +405,110 @@ def test_sanitize_to_same_path_refuses_and_preserves_input(tmp_path):
     with _pt.raises(ValueError, match="same file"):
         SanitizationEngine.sanitize_wav_metadata(src, src)
     assert src.read_bytes() == before
+
+
+def test_create_manifest_rejects_an_uninspectable_input(tmp_path):
+    from advanced_validation import IntegrityVerifier
+
+    directory = tmp_path / "not-a-file"
+    directory.mkdir()
+    verifier = IntegrityVerifier(manifest_dir=tmp_path / "manifests")
+
+    with pytest.raises(ValueError, match="inspection failed"):
+        verifier.create_manifest([directory], "m")
+    assert not (tmp_path / "manifests" / "m.json").exists()
+
+
+def test_verify_manifest_fails_closed_when_target_cannot_be_inspected(tmp_path):
+    import json
+    from advanced_validation import IntegrityVerifier
+
+    directory = tmp_path / "not-a-file"
+    directory.mkdir()
+    manifest_path = tmp_path / "legacy.json"
+    # This is the shape create_manifest itself used to write for a directory:
+    # an empty checksum and size 0. Verification compared those empty values
+    # against the failed inspection's empty values and reported integrity OK.
+    manifest_path.write_text(
+        json.dumps(
+            {
+                str(directory): {
+                    "checksum": "",
+                    "size": 0,
+                    "file_type": "unknown",
+                    "metadata": {},
+                }
+            }
+        )
+    )
+    verifier = IntegrityVerifier(manifest_dir=tmp_path / "manifests")
+
+    valid, issues = verifier.verify_manifest(manifest_path)
+
+    assert not valid
+    assert any("Inspection failed" in issue for issue in issues)
+
+
+def test_failed_sanitize_write_leaves_no_partial_output(tmp_path, monkeypatch):
+    import builtins
+    import struct as _st
+    from advanced_validation import SanitizationEngine
+
+    fmt = _st.pack("<HHIIHH", 1, 1, 44100, 88200, 2, 16)
+    payload = _st.pack("<4h", 100, 200, 300, 400)
+    body = (
+        b"fmt "
+        + _st.pack("<I", 16)
+        + fmt
+        + b"data"
+        + _st.pack("<I", len(payload))
+        + payload
+    )
+    src = tmp_path / "meta.wav"
+    src.write_bytes(b"RIFF" + _st.pack("<I", 4 + len(body)) + b"WAVE" + body)
+    dst = tmp_path / "clean.wav"
+    real_open = builtins.open
+
+    class PartialWriter:
+        def __init__(self, path):
+            self.handle = real_open(path, "wb")
+
+        def write(self, data):
+            self.handle.write(bytes(data)[:1])
+            raise OSError("simulated write failure")
+
+        def seek(self, *args):
+            return self.handle.seek(*args)
+
+        def tell(self):
+            return self.handle.tell()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            self.handle.close()
+
+    def flaky_open(path, mode="r", *args, **kwargs):
+        if mode == "wb" and str(path).startswith(str(tmp_path)):
+            return PartialWriter(path)
+        return real_open(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", flaky_open)
+
+    with pytest.raises(OSError, match="simulated write failure"):
+        SanitizationEngine.sanitize_wav_metadata(src, dst)
+    assert not dst.exists()
+    assert not list(tmp_path.glob(".chameleon-normalize-*"))
+
+
+def test_verify_manifest_rejects_excessive_nesting_as_malformed_input(tmp_path):
+    from advanced_validation import IntegrityVerifier
+
+    manifest_path = tmp_path / "deep.json"
+    depth = 10000
+    manifest_path.write_text('{"x":' + "[" * depth + "0" + "]" * depth + "}")
+    verifier = IntegrityVerifier(manifest_dir=tmp_path / "manifests")
+
+    with pytest.raises(ValueError, match="too deeply nested"):
+        verifier.verify_manifest(manifest_path)

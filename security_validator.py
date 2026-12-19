@@ -27,9 +27,10 @@ import os
 import re
 import warnings
 import contextlib
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable, List, Optional, Set
+from typing import Iterable, List, Optional, Set, Union
 
 # Mirror the practical limits used elsewhere in the project.
 DEFAULT_MAX_FILE_SIZE = 500 * 1024 * 1024  # 500MB
@@ -60,6 +61,35 @@ _RESERVED_DEVICE_NAMES = frozenset(
     | {f"{p}{i}" for p in ("com", "lpt") for i in range(1, 10)}
     | {"com¹", "com²", "com³", "lpt¹", "lpt²", "lpt³"}
 )
+
+
+@contextlib.contextmanager
+def atomic_output_path(output_path: Union[str, Path]):
+    """Yield a sibling temporary path, replacing *output_path* on success.
+
+    The temporary file lives in the output directory, so the final
+    ``os.replace`` is a same-filesystem rename: readers see either the old
+    complete output or the new complete output, never a partially written
+    file. The temporary file is removed when the write does not complete.
+    """
+    destination = Path(output_path)
+    if destination.is_symlink():
+        raise OSError(f"refusing to replace symlinked output: {destination}")
+    fd, temp_name = tempfile.mkstemp(
+        prefix=".chameleon-normalize-",
+        suffix=destination.suffix or ".tmp",
+        dir=str(destination.parent),
+    )
+    os.close(fd)
+    replaced = False
+    try:
+        yield Path(temp_name)
+        os.replace(temp_name, destination)
+        replaced = True
+    finally:
+        if not replaced:
+            with contextlib.suppress(OSError):
+                os.unlink(temp_name)
 
 
 class SecurityError(Exception):

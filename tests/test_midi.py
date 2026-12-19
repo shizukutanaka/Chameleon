@@ -559,3 +559,37 @@ def test_generate_melody_still_generates_for_valid_length():
         root=0, chord_type="major", notes=[0, 4, 7], start_time=0.0, duration=8.0
     )
     assert len(composer.generate_melody([chord], key, length=8.0)) == 16
+
+
+def test_failed_midi_write_leaves_no_partial_output(tmp_path, monkeypatch):
+    import builtins
+
+    analyzer = MIDIAnalyzer()
+    out = tmp_path / "notes.mid"
+    note = MIDINote(pitch=69, velocity=100, start_time=0.0, duration=1.0)
+    real_open = builtins.open
+
+    class PartialWriter:
+        def __init__(self, path):
+            self.handle = real_open(path, "wb")
+
+        def write(self, data):
+            self.handle.write(bytes(data)[:1])
+            raise OSError("simulated write failure")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            self.handle.close()
+
+    def flaky_open(path, mode="r", *args, **kwargs):
+        if mode == "wb" and str(path).startswith(str(tmp_path)):
+            return PartialWriter(path)
+        return real_open(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", flaky_open)
+
+    assert analyzer.generate_midi_file([note], str(out)) is False
+    assert not out.exists()
+    assert not list(tmp_path.glob(".chameleon-normalize-*"))

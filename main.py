@@ -789,7 +789,10 @@ class AudioProcessor:
 
             # Walk the chunk list (fmt may be 16/18/40 bytes; LIST/JUNK/fact
             # chunks may precede data; odd-sized chunks carry a pad byte).
-            while True:
+            # Apply the same bounded walk as the stdlib parser: without the
+            # cap the numpy path accepts and scans chunk streams the other
+            # input path rejects as a resource hazard.
+            for _ in range(core.MAX_WAV_CHUNKS):
                 chunk_header = f.read(8)
                 if len(chunk_header) != 8:
                     break
@@ -809,6 +812,12 @@ class AudioProcessor:
                         block_align,
                         bits_per_sample,
                     ) = struct.unpack("<HHIIHH", fmt_data[:16])
+                    if channels <= 0 or sample_rate <= 0:
+                        raise ValueError(
+                            "Invalid WAV fmt chunk: channel count and sample "
+                            f"rate must be positive (channels={channels}, "
+                            f"sample_rate={sample_rate})"
+                        )
                     if audio_format == 0xFFFE:
                         if len(fmt_data) < 40:
                             raise ValueError(
@@ -874,6 +883,11 @@ class AudioProcessor:
 
                 if chunk_size % 2 == 1:
                     f.seek(1, 1)  # RIFF pad byte after odd-sized chunks
+            else:
+                raise ValueError(
+                    f"WAV file exceeds maximum supported chunk count "
+                    f"({core.MAX_WAV_CHUNKS})"
+                )
 
         raise ValueError("Could not parse WAV file")
 
@@ -2902,8 +2916,9 @@ async def main():
             # the whole family (missing dir, directory-as-file, permissions).
             try:
                 export_path = _sanitize_cli_input(args.export, "export path")
-                with open(export_path, "w") as f:
-                    json.dump(results, f, indent=2, default=_json_export_default)
+                with core.atomic_output_path(export_path) as staged_export_path:
+                    with open(staged_export_path, "w") as f:
+                        json.dump(results, f, indent=2, default=_json_export_default)
             except (OSError, ValueError) as exc:
                 print(f"Error: cannot write analysis export: {exc}", file=sys.stderr)
                 return ExitCode.INPUT
@@ -3361,8 +3376,15 @@ async def main():
         pattern = "**/*" if args.recursive else "*"
 
         gathered_files: List[Path] = []
-        for ext in SUPPORTED_FORMATS:
-            gathered_files.extend(directory.glob(f"{pattern}{ext}"))
+        for candidate in directory.glob(pattern):
+            # Extension matching elsewhere in the CLI is case-insensitive
+            # (Path.suffix.lower()); a case-sensitive glob made batch alone
+            # skip uppercase .WAV inputs that process/analyze accept.
+            if (
+                candidate.is_file()
+                and candidate.suffix.lower() in SUPPORTED_FORMATS
+            ):
+                gathered_files.append(candidate)
 
         if not gathered_files:
             print("Warning: no supported audio files found.", file=sys.stderr)

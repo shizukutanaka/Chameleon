@@ -326,3 +326,39 @@ def test_in_place_via_alias_and_symlink_also_refused(tmp_path):
         result = core.normalize(str(src), alias, 0.5)
         assert not result.success, alias
         assert src.read_bytes() == before
+
+
+@pytest.mark.skipif(not main.HAS_NUMPY, reason="_load_wav_basic decode needs numpy")
+@pytest.mark.parametrize(
+    ("field", "value"), [("sample_rate", 0), ("channels", 0)]
+)
+def test_load_wav_basic_rejects_zero_fmt_geometry(tmp_path, field, value):
+    # A zero sample-rate field used to reach division by zero in analysis,
+    # while zero channels bypassed deinterleaving and silently turned the
+    # malformed file into a mono measurement. Both must be rejected with
+    # the reason attached.
+    kwargs = {field: value}
+    wav, _ = write_wav_raw(tmp_path / "zero.wav", frames=TONE, **kwargs)
+
+    with pytest.raises(ValueError, match="channel count and sample rate"):
+        main.AudioProcessor()._load_wav_basic(str(wav))
+
+
+@pytest.mark.skipif(not main.HAS_NUMPY, reason="_load_wav_basic decode needs numpy")
+def test_load_wav_basic_shares_the_stdlib_chunk_walk_cap(tmp_path):
+    valid, _ = write_wav_raw(
+        tmp_path / "valid-chunks.wav",
+        frames=TONE,
+        pre_data_chunks=[(b"JUNK", b"")] * 10,
+    )
+    audio, sample_rate = main.AudioProcessor()._load_wav_basic(str(valid))
+    assert sample_rate == 44100
+    assert audio.size
+
+    excessive, _ = write_wav_raw(
+        tmp_path / "excessive-chunks.wav",
+        frames=TONE,
+        pre_data_chunks=[(b"JUNK", b"")] * core.MAX_WAV_CHUNKS,
+    )
+    with pytest.raises(ValueError, match="maximum supported chunk count"):
+        main.AudioProcessor()._load_wav_basic(str(excessive))
