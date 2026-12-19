@@ -240,6 +240,97 @@ def test_verify_manifest_valid_object_still_verifies(tmp_path):
     assert verifier.verify_manifest(path) == (True, [])
 
 
+@pytest.mark.parametrize("bad_entry", ["not-an-object", [], None, 3])
+def test_verify_manifest_reports_non_object_entry_without_stopping(tmp_path, bad_entry):
+    import json
+    from advanced_validation import IntegrityVerifier
+
+    real = tmp_path / "real.wav"
+    malformed_target = tmp_path / "malformed.wav"
+    write_sine_wave(real)
+    write_sine_wave(malformed_target)
+    verifier = IntegrityVerifier(manifest_dir=tmp_path / "manifests")
+    valid_path = verifier.create_manifest([real], "valid")
+    valid_entry = json.loads(valid_path.read_text())[str(real)]
+
+    real.write_bytes(real.read_bytes() + b"tampered")
+    broken_path = tmp_path / "broken.json"
+    broken_path.write_text(
+        json.dumps(
+            {
+                str(malformed_target): bad_entry,
+                str(real): valid_entry,
+            }
+        )
+    )
+
+    valid, issues = verifier.verify_manifest(broken_path)
+
+    assert valid is False
+    assert any(
+        f"Invalid manifest entry: {malformed_target}" in issue
+        and "expected object" in issue
+        for issue in issues
+    )
+    assert any(f"Checksum mismatch: {real}" in issue for issue in issues)
+
+
+@pytest.mark.parametrize("missing_field", ["checksum", "size"])
+def test_verify_manifest_reports_entry_missing_required_field(tmp_path, missing_field):
+    import json
+    from advanced_validation import IntegrityVerifier
+
+    real = tmp_path / "real.wav"
+    write_sine_wave(real)
+    verifier = IntegrityVerifier(manifest_dir=tmp_path / "manifests")
+    valid_path = verifier.create_manifest([real], "valid")
+    entry = json.loads(valid_path.read_text())[str(real)]
+    del entry[missing_field]
+
+    broken_path = tmp_path / "broken.json"
+    broken_path.write_text(json.dumps({str(real): entry}))
+
+    valid, issues = verifier.verify_manifest(broken_path)
+
+    assert valid is False
+    assert issues == [
+        f"Invalid manifest entry: {real} (missing {missing_field})"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("field", "bad_value"),
+    [
+        ("checksum", None),
+        ("checksum", 3),
+        ("size", "123"),
+        ("size", True),
+    ],
+)
+def test_verify_manifest_reports_entry_field_type(tmp_path, field, bad_value):
+    import json
+    from advanced_validation import IntegrityVerifier
+
+    real = tmp_path / "real.wav"
+    write_sine_wave(real)
+    verifier = IntegrityVerifier(manifest_dir=tmp_path / "manifests")
+    valid_path = verifier.create_manifest([real], "valid")
+    entry = json.loads(valid_path.read_text())[str(real)]
+    entry[field] = bad_value
+
+    broken_path = tmp_path / "broken.json"
+    broken_path.write_text(json.dumps({str(real): entry}))
+
+    valid, issues = verifier.verify_manifest(broken_path)
+
+    required_type = "str" if field == "checksum" else "int"
+    assert valid is False
+    assert issues == [
+        f"Invalid manifest entry: {real} "
+        f"({field} must be {required_type}, got {type(bad_value).__name__})"
+    ]
+
+
 def test_sanitize_preserves_data_after_odd_sized_fmt(tmp_path):
     # The keep path writes the RIFF pad byte for an odd-sized kept chunk but
     # must also consume the source's pad -- otherwise the next chunk header

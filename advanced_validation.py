@@ -428,6 +428,45 @@ class IntegrityVerifier:
         for file_path_str, expected in manifest.items():
             file_path = Path(file_path_str)
 
+            if not isinstance(expected, dict):
+                all_valid = False
+                issues.append(
+                    f"Invalid manifest entry: {file_path} "
+                    f"(expected object, got {type(expected).__name__})"
+                )
+                continue
+
+            missing_fields = [
+                field for field in ("checksum", "size") if field not in expected
+            ]
+            if missing_fields:
+                all_valid = False
+                issues.append(
+                    f"Invalid manifest entry: {file_path} "
+                    f"(missing {', '.join(missing_fields)})"
+                )
+                continue
+
+            type_errors = []
+            if not isinstance(expected["checksum"], str):
+                type_errors.append(
+                    "checksum must be str, "
+                    f"got {type(expected['checksum']).__name__}"
+                )
+            if not isinstance(expected["size"], int) or isinstance(
+                expected["size"], bool
+            ):
+                type_errors.append(
+                    f"size must be int, got {type(expected['size']).__name__}"
+                )
+            if type_errors:
+                all_valid = False
+                issues.append(
+                    f"Invalid manifest entry: {file_path} "
+                    f"({'; '.join(type_errors)})"
+                )
+                continue
+
             if not file_path.exists():
                 all_valid = False
                 issues.append(f"Missing: {file_path}")
